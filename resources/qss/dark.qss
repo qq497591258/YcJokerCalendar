@@ -1,0 +1,215 @@
+/* WinCal Dark Theme - Windows 11 风格 */
+
+QWidget {
+    background-color: #1e1e1e;
+    color: #e0e0e0;
+    font-family: "Segoe UI Variable", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 12px;
+}
+
+QLabel {
+    background: transparent;
+}
+
+QTextEdit {
+    background-color: #2d2d2d;
+    border: 1px solid #404040;
+    border-radius: 8px;
+    padding: 8px;
+    color: #e0e0e0;
+    selection-background-color: #0078D4;
+    selection-color: white;
+}
+
+QTextEdit:focus {
+    border-color: #0078D4;
+    border-width: 2px;
+}
+
+QLineEdit {
+    background-color: #2d2d2d;
+    border: 1px solid #404040;
+    border-radius: 8px;
+    padding: 6px 12px;
+    min-height: 28px;
+    color: #e0e0e0;
+    selection-background-color: #0078D4;
+    selection-color: white;
+}
+
+QLineEdit:focus {
+    border-color: #0078D4;
+    border-width: 2px;
+}
+
+QComboBox {
+    background-color: #2d2d2d;
+    border: 1px solid #404040;
+    border-radius: 8px;
+    padding: 6px 12px;
+    min-height: 28px;
+    color: #e0e0e0;
+}
+
+QComboBox:hover {
+    border-color: #505050;
+}
+
+QComboBox QAbstractItemView {
+    background-color: #2d2d2d;
+    border: 1px solid #404040;
+    border-radius: 8px;
+    selection-background-color: #0078D4;
+    selection-color: white;
+    outline: none;
+    padding: 4px;
+}
+
+QPushButton {
+    background-color: #0078D4;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    padding: 6px 20px;
+    min-height: 28px;
+    font-weight: 500;
+}
+
+QPushButton:hover {
+    background-color: #106EBE;
+}
+
+QPushButton:pressed {
+    background-color: #005A9E;
+}
+
+QPushButton:disabled {
+    background-color: #404040;
+    color: #808080;
+}
+
+QCheckBox {
+    spacing: 8px;
+    color: #e0e0e0;
+}
+
+QCheckBox::indicator {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    border: 2px solid #606060;
+}
+
+QCheckBox::indicator:hover {
+    border-color: #808080;
+}
+
+QCheckBox::indicator:checked {
+    background-color: #0078D4;
+    border-color: #0078D4;
+}
+
+QDateEdit, QTimeEdit, QSpinBox {
+    background-color: #2d2d2d;
+    border: 1px solid #404040;
+    border-radius: 8px;
+    padding: 6px 12px;
+    min-height: 28px;
+    color: #e0e0e0;
+}
+
+QDateEdit:focus, QTimeEdit:focus, QSpinBox:focus {
+    border-color: #0078D4;
+}
+
+QTabWidget::pane {
+    border: 1px solid #404040;
+    border-radius: 8px;
+    background-color: #1e1e1e;
+    padding: 4px;
+}
+
+QTabBar::tab {
+    padding: 10px 24px;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+    background-color: transparent;
+    color: #a0a0a0;
+    margin-right: 2px;
+}
+
+QTabBar::tab:selected {
+    background-color: #2d2d2d;
+    border: 1px solid #404040;
+    border-bottom-color: #2d2d2d;
+    color: #e0e0e0;
+    font-weight: 500;
+}
+
+QTabBar::tab:hover:!selected {
+    background-color: rgba(255, 255, 255, 0.04);
+}
+
+QDialogButtonBox QPushButton {
+    min-width: 96px;
+    border-radius: 8px;
+}
+
+QDialogButtonBox QPushButton[text="取消"] {
+    background-color: rgba(255, 255, 255, 0.06);
+    color: #e0e0e0;
+    border: 1px solid #404040;
+}
+
+QDialogButtonBox QPushButton[text="取消"]:hover {
+    background-color: rgba(255, 255, 255, 0.10);
+}
+
+QMenu {
+    background-color: #2d2d2d;
+    border: 1px solid #404040;
+    border-radius: 8px;
+    padding: 4px;
+}
+
+QMenu::item {
+    padding: 8px 28px;
+    border-radius: 4px;
+    color: #e0e0e0;
+}
+
+QMenu::item:selected {
+    background-color: rgba(0, 120, 212, 0.15);
+    color: #60a5e0;
+}
+
+QMenu::separator {
+    height: 1px;
+    background-color: #404040;
+    margin: 4px 12px;
+}
+
+QFrame[frameShape="4"] {
+    background-color: #404040;
+    max-height: 1px;
+}
+
+QScrollBar:vertical {
+    background: transparent;
+    width: 6px;
+    margin: 0;
+}
+
+QScrollBar::handle:vertical {
+    background: #505050;
+    border-radius: 3px;
+    min-height: 30px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #606060;
+}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0;
+}

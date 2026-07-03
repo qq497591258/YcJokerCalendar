@@ -1,0 +1,43 @@
+# 构建输出
+build/
+cmake-build-*/
+out/
+
+# IDE 文件
+.vs/
+.vscode/
+*.user
+*.suo
+*.sln
+*.vcxproj*
+CMakeSettings.json
+.idea/
+
+# 编译产物
+*.obj
+*.o
+*.exe
+*.dll
+*.lib
+*.a
+*.so
+*.dylib
+
+# Qt 生成文件
+moc_*
+ui_*
+qrc_*
+*.qm
+
+# 系统文件
+Thumbs.db
+.DS_Store
+
+# 数据库文件
+*.db
+*.sqlite
+
+# 临时文件
+*.tmp
+*.bak
+*~

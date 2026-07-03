@@ -1,0 +1,9 @@
+<RCC>
+    <qresource prefix="/">
+        <file>icons/app.png</file>
+    </qresource>
+    <qresource prefix="/qss">
+        <file alias="light.qss">qss/light.qss</file>
+        <file alias="dark.qss">qss/dark.qss</file>
+    </qresource>
+</RCC>

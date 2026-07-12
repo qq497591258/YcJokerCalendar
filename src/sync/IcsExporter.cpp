@@ -1,87 +1,116 @@
 #include "sync/IcsExporter.h"
-#include "models/Event.h"
+#include <fstream>
+#include <sstream>
+#include <iomanip>
+#include <ctime>
 
-#include <QFile>
-#include <QTextStream>
+// 宽字符串转窄字符串（仅适用于 ASCII 内容）
+static std::string w2a(const std::wstring& ws)
+{
+    std::string s;
+    s.reserve(ws.size());
+    for (wchar_t wc : ws)
+        s.push_back(static_cast<char>(wc & 0x7F));
+    return s;
+}
 
-IcsExporter::IcsExporter(QObject *parent)
-    : QObject(parent)
+IcsExporter::IcsExporter()
 {
 }
 
-bool IcsExporter::exportToFile(const QString &filePath, const QList<Event> &events)
+bool IcsExporter::exportToFile(const std::wstring& filePath, const std::vector<Event>& events)
 {
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        qWarning() << "Cannot open file for writing:" << filePath;
-        return false;
-    }
+    std::string data = exportToData(events);
+    if (data.empty() && !events.empty()) return false;
 
-    file.write(exportToData(events));
+    std::ofstream file(filePath, std::ios::binary);
+    if (!file.is_open()) return false;
+
+    file.write(data.c_str(), data.size());
     return true;
 }
 
-QByteArray IcsExporter::exportToData(const QList<Event> &events)
+std::string IcsExporter::exportToData(const std::vector<Event>& events)
 {
-    QByteArray data;
-    QTextStream stream(&data);
-    stream.setEncoding(QStringConverter::Utf8);
+    std::ostringstream ss;
 
-    // ICS 文件头
-    stream << "BEGIN:VCALENDAR\r\n";
-    stream << "VERSION:2.0\r\n";
-    stream << "PRODID:-//WinCal//WinCal Calendar//CN\r\n";
-    stream << "CALSCALE:GREGORIAN\r\n";
-    stream << "METHOD:PUBLISH\r\n";
+    ss << "BEGIN:VCALENDAR\r\n";
+    ss << "VERSION:2.0\r\n";
+    ss << "PRODID:-//YcJokerCalendar//CN\r\n";
+    ss << "CALSCALE:GREGORIAN\r\n";
+    ss << "METHOD:PUBLISH\r\n";
 
-    for (const auto &event : events) {
-        stream << "BEGIN:VEVENT\r\n";
+    for (const auto& event : events) {
+        ss << "BEGIN:VEVENT\r\n";
 
         // UID
-        stream << "UID:" << QString::number(event.id) << "@wincal\r\n";
+        ss << "UID:" << event.id << "@ycjoker\r\n";
 
-        // 摘要
-        QString summary = event.title;
-        summary.replace("\\", "\\\\");
-        summary.replace(",", "\\,");
-        summary.replace(";", "\\;");
-        summary.replace("\n", "\\n");
-        stream << "SUMMARY:" << summary << "\r\n";
+        // Summary (title)
+        std::string title = w2a(event.title);
+        ss << "SUMMARY:" << title << "\r\n";
 
-        // 描述
-        if (!event.description.isEmpty()) {
-            QString desc = event.description;
-            desc.replace("\\", "\\\\");
-            desc.replace(",", "\\,");
-            desc.replace(";", "\\;");
-            desc.replace("\n", "\\n");
-            stream << "DESCRIPTION:" << desc << "\r\n";
+        // Description
+        if (!event.description.empty()) {
+            std::string desc = w2a(event.description);
+            ss << "DESCRIPTION:" << desc << "\r\n";
         }
 
-        // 日期时间
-        QString dtStart = event.date.toString("yyyyMMdd");
-        if (event.time.isValid()) {
-            dtStart += "T" + event.time.toString("HHmmss");
+        // DTSTART
+        char dtStart[32] = {};
+        if (event.hour >= 0) {
+            snprintf(dtStart, sizeof(dtStart), "%04d%02d%02dT%02d%02d00",
+                     event.year, event.month, event.day, event.hour, event.minute);
+        } else {
+            snprintf(dtStart, sizeof(dtStart), "%04d%02d%02d",
+                     event.year, event.month, event.day);
         }
-        stream << "DTSTART:" << dtStart << "\r\n";
+        ss << "DTSTART:" << dtStart << "\r\n";
 
-        // 重复规则
-        if (event.repeatRule != "none" && !event.repeatRule.isEmpty()) {
-            QString rrule;
-            if (event.repeatRule == "daily")   rrule = "FREQ=DAILY";
-            if (event.repeatRule == "weekly")  rrule = "FREQ=WEEKLY";
-            if (event.repeatRule == "monthly") rrule = "FREQ=MONTHLY";
-            if (event.repeatRule == "yearly")  rrule = "FREQ=YEARLY";
-            if (!rrule.isEmpty()) {
-                stream << "RRULE:" << rrule << "\r\n";
+        // DTEND (same day, +1 hour if time is set)
+        char dtEnd[32] = {};
+        if (event.hour >= 0) {
+            int endHour = event.hour + 1;
+            int endDay = event.day, endMonth = event.month, endYear = event.year;
+            if (endHour >= 24) {
+                endHour = 0;
+                // Simple next day - doesn't handle month boundaries perfectly
+                endDay++;
+            }
+            snprintf(dtEnd, sizeof(dtEnd), "%04d%02d%02dT%02d%02d00",
+                     endYear, endMonth, endDay, endHour, event.minute);
+        } else {
+            snprintf(dtEnd, sizeof(dtEnd), "%04d%02d%02d",
+                     event.year, event.month, event.day);
+        }
+        ss << "DTEND:" << dtEnd << "\r\n";
+
+        // RRULE
+        if (!event.repeatRule.empty() && event.repeatRule != L"none") {
+            std::string rule = w2a(event.repeatRule);
+            if (rule == "daily") {
+                ss << "RRULE:FREQ=DAILY\r\n";
+            } else if (rule == "weekly") {
+                ss << "RRULE:FREQ=WEEKLY\r\n";
+            } else if (rule == "monthly") {
+                ss << "RRULE:FREQ=MONTHLY\r\n";
+            } else if (rule == "yearly") {
+                ss << "RRULE:FREQ=YEARLY\r\n";
             }
         }
 
-        stream << "END:VEVENT\r\n";
+        // Reminder
+        if (event.reminderMinutes > 0) {
+            ss << "BEGIN:VALARM\r\n";
+            ss << "TRIGGER:-PT" << event.reminderMinutes << "M\r\n";
+            ss << "ACTION:DISPLAY\r\n";
+            ss << "DESCRIPTION:Reminder\r\n";
+            ss << "END:VALARM\r\n";
+        }
+
+        ss << "END:VEVENT\r\n";
     }
 
-    stream << "END:VCALENDAR\r\n";
-    stream.flush();
-
-    return data;
+    ss << "END:VCALENDAR\r\n";
+    return ss.str();
 }

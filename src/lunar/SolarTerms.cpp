@@ -1,107 +1,112 @@
 #include "lunar/SolarTerms.h"
+#include <cmath>
 
-const QString SolarTerms::termNames[] = {
-    "小寒","大寒","立春","雨水","惊蛰","春分",
-    "清明","谷雨","立夏","小满","芒种","夏至",
-    "小暑","大暑","立秋","处暑","白露","秋分",
-    "寒露","霜降","立冬","小雪","大雪","冬至"
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+const wchar_t* SolarTerms::termNames[] = {
+    L"小寒", L"大寒", L"立春", L"雨水", L"惊蛰", L"春分",
+    L"清明", L"谷雨", L"立夏", L"小满", L"芒种", L"夏至",
+    L"小暑", L"大暑", L"立秋", L"处暑", L"白露", L"秋分",
+    L"寒露", L"霜降", L"立冬", L"小雪", L"大雪", L"冬至"
 };
 
-QList<SolarTerm> SolarTerms::solarTermsForYear(int year)
+// 节气对应的太阳黄经角度
+static double termAngles[] = {
+    285, 300, 315, 330, 345, 0,
+    15, 30, 45, 60, 75, 90,
+    105, 120, 135, 150, 165, 180,
+    195, 210, 225, 240, 255, 270
+};
+
+std::vector<SolarTerm> SolarTerms::solarTermsForYear(int year)
 {
-    QList<SolarTerm> terms;
-    for (int i = 0; i < 24; ++i) {
-        SolarTerm term;
-        term.name = termNames[i];
-        term.date = calculateTermDate(year, i);
-        term.index = i;
-        terms.append(term);
+    std::vector<SolarTerm> terms;
+    for (int i = 0; i < 24; i++) {
+        SolarTerm st;
+        st.index = i;
+        st.name = termNames[i];
+        st.year = year;
+        calculateTermDate(year, i, st.month, st.day);
+        terms.push_back(st);
     }
     return terms;
 }
 
-SolarTerm SolarTerms::solarTermForDate(const QDate &date)
+SolarTerm SolarTerms::solarTermForDate(int year, int month, int day)
 {
-    QList<SolarTerm> terms = solarTermsForYear(date.year());
-    for (const auto &term : terms) {
-        if (term.date == date) {
-            return term;
+    SolarTerm result = {};
+    auto terms = solarTermsForYear(year);
+    for (const auto& t : terms) {
+        if (t.month == month && t.day == day) {
+            return t;
         }
     }
-
-    SolarTerm empty;
-    empty.index = -1;
-    return empty;
+    return result;
 }
 
-QString SolarTerms::solarTermName(const QDate &date)
+std::wstring SolarTerms::solarTermName(int year, int month, int day)
 {
-    SolarTerm term = solarTermForDate(date);
-    return term.index >= 0 ? term.name : QString();
+    auto t = solarTermForDate(year, month, day);
+    return t.name;
 }
 
-QDate SolarTerms::calculateTermDate(int year, int termIndex)
+void SolarTerms::calculateTermDate(int year, int termIndex, int& outMonth, int& outDay)
 {
-    // 使用近似公式计算节气日期
-    // 基于《天文算法》的简化版本
-    // 精度约±1天
+    // 使用寿星公式计算节气日期
+    // Y = year % 100 (世纪内的年份)
+    // D = 0.2422
+    // L = Y/4 (闰年数，向下取整)
+    // C = 世纪常数
 
-    // 二十节气对应的近似日期（每月2个节气）
-    // 用世纪数进行修正
-    int century = year / 100;
-    double C; // 修正系数
-
-    // 每个节气的修正系数 (20世纪和21世纪)
-    // 格式: {20世纪C值, 21世纪C值}
-    static const double termC[][2] = {
-        {6.11,  5.4055},   // 小寒
-        {20.84, 20.12},    // 大寒
-        {4.6295, 3.87},    // 立春
-        {19.4599, 18.73},  // 雨水
-        {6.3826, 5.63},    // 惊蛰
-        {21.4155, 20.646}, // 春分
-        {5.59,  4.81},     // 清明
-        {20.888, 20.1},    // 谷雨
-        {6.318,  5.52},    // 立夏
-        {21.86,  21.04},   // 小满
-        {6.5,    5.678},   // 芒种
-        {22.2,   21.37},   // 夏至
-        {7.928,  7.108},   // 小暑
-        {23.65,  22.83},   // 大暑
-        {8.35,   7.5},     // 立秋
-        {23.95,  23.13},   // 处暑
-        {8.44,   7.646},   // 白露
-        {23.822, 23.042},  // 秋分
-        {9.098,  8.318},   // 寒露
-        {24.218, 23.438},  // 霜降
-        {8.218,  7.438},   // 立冬
-        {23.08,  22.36},   // 小雪
-        {7.9,    7.18},    // 大雪
-        {22.6,   21.94},   // 冬至
-    };
-
-    int centuryIdx = (century == 20) ? 0 : 1;
-    if (century < 20) centuryIdx = 0;
-    if (century > 21) centuryIdx = 1;
-
-    C = termC[termIndex][centuryIdx];
-
-    // 节气所在月份
-    int month = termIndex / 2 + 1;
-    if (month > 12) month = 12;
-
-    // Y = year % 100
     int Y = year % 100;
+    int century = year / 100;
 
-    // 近似日期计算
-    double day = Y * 0.2422 + C - (Y / 4);
+    // 20世纪和21世纪的C值
+    double C;
+    if (century == 20) {
+        // 20世纪C值表
+        static double C20[] = {
+            6.11, 20.84, 4.15, 19.04, 6.11, 20.84,
+            5.59, 20.88, 6.318, 21.86, 6.5, 22.2,
+            7.928, 23.65, 8.35, 23.95, 8.44, 23.822,
+            9.098, 24.218, 8.218, 23.08, 7.9, 22.6
+        };
+        C = C20[termIndex];
+    } else {
+        // 21世纪C值表
+        static double C21[] = {
+            5.4055, 20.12, 3.87, 18.73, 5.63, 20.646,
+            4.81, 20.1, 5.52, 21.04, 5.678, 21.37,
+            7.108, 22.83, 7.5, 23.13, 7.646, 23.042,
+            8.318, 23.438, 7.438, 22.36, 7.18, 21.94
+        };
+        C = C21[termIndex];
+    }
 
-    // 特殊年份修正（已知的偏差）
-    // 这里只做基础修正
-    int intDay = qRound(day);
+    double D = 0.2422;
+    int L = Y / 4;
 
-    // 边界检查
-    intDay = qBound(1, intDay, 31);
+    int dayValue = (int)(Y * D + C) - L;
 
-    return QDate(year, month, intDay);
+    // 确定月份
+    outMonth = termIndex / 2 + 1;
+    if (outMonth > 12) outMonth = 12;
+
+    // 特殊年份修正
+    // 小寒: 2019年1月5日→6日
+    if (termIndex == 0 && year == 2019) dayValue = 6;
+    // 雨水: 2026年2月18日→19日
+    if (termIndex == 3 && year == 2026) dayValue = 19;
+
+    outDay = dayValue;
+
+    // 确保日期在合理范围内
+    if (outDay < 1) outDay = 1;
+    int maxDays[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (outMonth == 2 && (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0))) {
+        maxDays[1] = 29;
+    }
+    if (outDay > maxDays[outMonth - 1]) outDay = maxDays[outMonth - 1];
 }

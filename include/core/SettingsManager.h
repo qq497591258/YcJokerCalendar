@@ -1,56 +1,67 @@
 #ifndef SETTINGSMANAGER_H
 #define SETTINGSMANAGER_H
 
-#include <QObject>
-#include <QSettings>
-#include <QColor>
+#include <string>
+#include <windows.h>
+#include <functional>
 
-class SettingsManager : public QObject
+class SettingsManager
 {
-    Q_OBJECT
-
 public:
-    explicit SettingsManager(QObject *parent = nullptr);
+    static SettingsManager& instance();
 
-    // 通用
-    QString language() const;
-    void setLanguage(const QString &lang);
+    // 通用 INI 读写
+    std::wstring getString(const wchar_t* section, const wchar_t* key, const std::wstring& defaultValue = L"");
+    int getInt(const wchar_t* section, const wchar_t* key, int defaultValue = 0);
+    bool getBool(const wchar_t* section, const wchar_t* key, bool defaultValue = false);
+    double getDouble(const wchar_t* section, const wchar_t* key, double defaultValue = 0.0);
 
-    // 日历
-    int firstDayOfWeek() const;       // Qt::Monday=1, Qt::Sunday=7
+    void setString(const wchar_t* section, const wchar_t* key, const std::wstring& value);
+    void setInt(const wchar_t* section, const wchar_t* key, int value);
+    void setBool(const wchar_t* section, const wchar_t* key, bool value);
+    void setDouble(const wchar_t* section, const wchar_t* key, double value);
+
+    void removeKey(const wchar_t* section, const wchar_t* key);
+    void removeSection(const wchar_t* section);
+
+    // 便捷属性访问
+    std::wstring language() const;
+    void setLanguage(const std::wstring& lang);
+
+    int firstDayOfWeek() const;
     void setFirstDayOfWeek(int day);
-    QString dateFormat() const;
-    void setDateFormat(const QString &format);
 
-    // 外观
-    QString theme() const;             // "light" / "dark" / "system"
-    void setTheme(const QString &theme);
-    QColor accentColor() const;
-    void setAccentColor(const QColor &color);
-    int windowOpacity() const;         // 0-100
-    void setWindowOpacity(int opacity);
+    std::wstring theme() const;
+    void setTheme(const std::wstring& theme);
 
-    // 热键
-    QString hotkeySequence() const;
-    void setHotkeySequence(const QString &seq);
+    std::wstring hotkeySequence() const;
+    void setHotkeySequence(const std::wstring& seq);
 
-    // 系统
     bool autoStart() const;
     void setAutoStart(bool enabled);
-    bool startMinimized() const;
-    void setStartMinimized(bool enabled);
 
-    // 提醒
-    int defaultReminderMinutes() const;
-    void setDefaultReminderMinutes(int minutes);
-    bool reminderSoundEnabled() const;
-    void setReminderSoundEnabled(bool enabled);
+    bool hookEnabled() const;
+    void setHookEnabled(bool enabled);
 
-signals:
-    void settingsChanged();
+    std::wstring timeLineTemplate() const;
+    void setTimeLineTemplate(const std::wstring& tmpl);
+    std::wstring dateLineTemplate() const;
+    void setDateLineTemplate(const std::wstring& tmpl);
+    std::wstring lunarLineTemplate() const;
+    void setLunarLineTemplate(const std::wstring& tmpl);
+    std::wstring tooltipTemplate() const;
+    void setTooltipTemplate(const std::wstring& tmpl);
+
+    // 设置变更通知
+    std::function<void()> onSettingsChanged;
 
 private:
-    QSettings m_settings;
+    SettingsManager();
+    ~SettingsManager();
+    SettingsManager(const SettingsManager&) = delete;
+    SettingsManager& operator=(const SettingsManager&) = delete;
+
+    std::wstring m_iniPath;
 };
 
 #endif // SETTINGSMANAGER_H

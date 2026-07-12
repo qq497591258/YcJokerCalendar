@@ -1,27 +1,27 @@
 #ifndef SOLARTERMS_H
 #define SOLARTERMS_H
 
-#include <QDate>
-#include <QString>
-#include <QList>
+#include <string>
+#include <vector>
 
 struct SolarTerm {
-    QString name;
-    QDate date;
+    std::wstring name;
+    int year;
+    int month;
+    int day;
     int index; // 0-23
 };
 
 class SolarTerms
 {
 public:
-    static QList<SolarTerm> solarTermsForYear(int year);
-    static SolarTerm solarTermForDate(const QDate &date);
-    static QString solarTermName(const QDate &date);
+    static std::vector<SolarTerm> solarTermsForYear(int year);
+    static SolarTerm solarTermForDate(int year, int month, int day);
+    static std::wstring solarTermName(int year, int month, int day);
 
 private:
-    static const QString termNames[];
-    // 每个节气的近似计算（基于太阳黄经）
-    static QDate calculateTermDate(int year, int termIndex);
+    static const wchar_t* termNames[];
+    static void calculateTermDate(int year, int termIndex, int& outMonth, int& outDay);
 };
 
 #endif // SOLARTERMS_H

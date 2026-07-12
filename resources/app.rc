@@ -13,13 +13,13 @@ BEGIN
     BEGIN
         BLOCK "080404b0"
         BEGIN
-            VALUE "CompanyName", "WinCal"
-            VALUE "FileDescription", "WinCal - Windows Desktop Calendar"
+            VALUE "CompanyName", "YcJoker"
+            VALUE "FileDescription", "YC知岁日历 - YcJokerCalendar"
             VALUE "FileVersion", "0.1.0"
-            VALUE "InternalName", "WinCal"
-            VALUE "LegalCopyright", "Copyright (C) 2024"
-            VALUE "OriginalFilename", "WinCal.exe"
-            VALUE "ProductName", "WinCal"
+            VALUE "InternalName", "YcJokerCalendar"
+            VALUE "LegalCopyright", "Copyright (C) 2024 YcJoker"
+            VALUE "OriginalFilename", "YcJokerCalendar.exe"
+            VALUE "ProductName", "YC知岁日历"
             VALUE "ProductVersion", "0.1.0"
         END
     END

@@ -1,32 +1,30 @@
 #ifndef GLOBALHOTKEY_H
 #define GLOBALHOTKEY_H
 
-#include <QObject>
-#include <QAbstractNativeEventFilter>
+#include <windows.h>
+#include <string>
+#include <functional>
 
-class GlobalHotkey : public QObject, public QAbstractNativeEventFilter
+class GlobalHotkey
 {
-    Q_OBJECT
-
 public:
-    explicit GlobalHotkey(QObject *parent = nullptr);
+    GlobalHotkey();
     ~GlobalHotkey();
 
-    bool registerHotkey(const QString &sequence);
+    bool registerHotkey(const std::wstring& sequence, HWND hwndMsg);
     void unregisterHotkey();
     bool isRegistered() const;
 
-signals:
-    void hotkeyPressed();
+    std::function<void()> onHotkeyPressed;
 
-protected:
-    bool nativeEventFilter(const QByteArray &eventType, void *message, qintptr *result) override;
+    // 处理 WM_HOTKEY 消息
+    bool handleHotkeyMessage(WPARAM wParam);
 
 private:
-    int m_hotkeyId = 0;
+    int m_hotkeyId = 1;
     bool m_registered = false;
-    quint32 m_modifiers = 0;
-    quint32 m_key = 0;
+    UINT m_modifiers = 0;
+    UINT m_key = 0;
 };
 
 #endif // GLOBALHOTKEY_H

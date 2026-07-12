@@ -1,76 +1,100 @@
 #include "sync/IcsParser.h"
+#include <fstream>
+#include <sstream>
+#include <algorithm>
 
-#include <QFile>
-#include <QTextStream>
-#include <QDebug>
-
-IcsParser::IcsParser(QObject *parent)
-    : QObject(parent)
+IcsParser::IcsParser()
 {
 }
 
-QList<IcsEvent> IcsParser::parseFile(const QString &filePath)
+std::vector<IcsEvent> IcsParser::parseFile(const std::wstring& filePath)
 {
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        qWarning() << "Cannot open ICS file:" << filePath;
-        return {};
-    }
+    std::ifstream file(filePath, std::ios::binary);
+    if (!file.is_open()) return {};
 
-    return parseData(file.readAll());
+    std::stringstream ss;
+    ss << file.rdbuf();
+    std::string data = ss.str();
+    return parseData(data);
 }
 
-QList<IcsEvent> IcsParser::parseData(const QByteArray &data)
+std::vector<IcsEvent> IcsParser::parseData(const std::string& data)
 {
-    QList<IcsEvent> events;
-    QTextStream stream(data);
-    stream.setEncoding(QStringConverter::Utf8);
+    std::vector<IcsEvent> events;
 
     IcsEvent currentEvent;
     bool inEvent = false;
+    std::wstring pendingKey, pendingValue;
 
-    while (!stream.atEnd()) {
-        QString line = stream.readLine().trimmed();
+    // Split by lines
+    std::istringstream stream(data);
+    std::string line;
+    std::string unfoldedLine;
 
-        // 处理续行（以空格或制表符开头）
-        while (line.startsWith(' ') || line.startsWith('\t')) {
-            // 续行，暂不处理
-            line = stream.readLine().trimmed();
+    while (std::getline(stream, line)) {
+        // Remove \r
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+
+        // Line unfolding: lines starting with space/tab are continuations
+        if (!line.empty() && (line[0] == ' ' || line[0] == '\t')) {
+            unfoldedLine += line.substr(1);
+            continue;
         }
 
-        if (line == "BEGIN:VEVENT") {
-            inEvent = true;
-            currentEvent = IcsEvent();
-        } else if (line == "END:VEVENT") {
-            inEvent = false;
-            if (!currentEvent.summary.isEmpty()) {
-                events.append(currentEvent);
+        // Process the previous unfolded line
+        if (!unfoldedLine.empty()) {
+            // Parse key:value
+            size_t colonPos = unfoldedLine.find(':');
+            if (colonPos != std::string::npos) {
+                std::string keyStr = unfoldedLine.substr(0, colonPos);
+                std::string valueStr = unfoldedLine.substr(colonPos + 1);
+
+                // Convert to wstring
+                std::wstring key(keyStr.begin(), keyStr.end());
+                std::wstring value(valueStr.begin(), valueStr.end());
+
+                if (key.find(L"BEGIN") != std::wstring::npos && value == L"VEVENT") {
+                    inEvent = true;
+                    currentEvent = IcsEvent();
+                } else if (key.find(L"END") != std::wstring::npos && value == L"VEVENT") {
+                    inEvent = false;
+                    events.push_back(currentEvent);
+                } else if (inEvent) {
+                    if (key.find(L"SUMMARY") != std::wstring::npos) {
+                        currentEvent.summary = decodeIcsValue(key, value);
+                    } else if (key.find(L"DESCRIPTION") != std::wstring::npos) {
+                        currentEvent.description = decodeIcsValue(key, value);
+                    } else if (key.find(L"DTSTART") != std::wstring::npos) {
+                        currentEvent.dtStart = value;
+                    } else if (key.find(L"DTEND") != std::wstring::npos) {
+                        currentEvent.dtEnd = value;
+                    } else if (key.find(L"RRULE") != std::wstring::npos) {
+                        currentEvent.rrule = value;
+                    } else if (key.find(L"UID") != std::wstring::npos) {
+                        currentEvent.uid = value;
+                    }
+                }
             }
-        } else if (inEvent) {
-            int colonPos = line.indexOf(':');
-            if (colonPos < 0) continue;
+        }
 
-            QString key = line.left(colonPos);
-            QString value = line.mid(colonPos + 1);
+        unfoldedLine = line;
+    }
 
-            // 去掉参数（如 DTSTART;VALUE=DATE:20240101）
-            int semiPos = key.indexOf(';');
-            if (semiPos > 0) {
-                key = key.left(semiPos);
-            }
+    // Process last line
+    if (!unfoldedLine.empty()) {
+        size_t colonPos = unfoldedLine.find(':');
+        if (colonPos != std::string::npos) {
+            std::string keyStr = unfoldedLine.substr(0, colonPos);
+            std::string valueStr = unfoldedLine.substr(colonPos + 1);
+            std::wstring key(keyStr.begin(), keyStr.end());
+            std::wstring value(valueStr.begin(), valueStr.end());
 
-            if (key == "SUMMARY") {
-                currentEvent.summary = decodeIcsValue(key, value);
-            } else if (key == "DESCRIPTION") {
-                currentEvent.description = decodeIcsValue(key, value);
-            } else if (key == "DTSTART") {
-                currentEvent.dtStart = value;
-            } else if (key == "DTEND") {
-                currentEvent.dtEnd = value;
-            } else if (key == "RRULE") {
-                currentEvent.rrule = value;
-            } else if (key == "UID") {
-                currentEvent.uid = value;
+            if (inEvent) {
+                if (key.find(L"SUMMARY") != std::wstring::npos) {
+                    currentEvent.summary = decodeIcsValue(key, value);
+                } else if (key.find(L"DTSTART") != std::wstring::npos) {
+                    currentEvent.dtStart = value;
+                }
             }
         }
     }
@@ -78,15 +102,46 @@ QList<IcsEvent> IcsParser::parseData(const QByteArray &data)
     return events;
 }
 
-QString IcsParser::decodeIcsValue(const QString &key, const QString &value)
+std::wstring IcsParser::decodeIcsValue(const std::wstring& key, const std::wstring& value)
 {
-    Q_UNUSED(key)
-    // 简化实现：处理基本转义
-    QString result = value;
-    result.replace("\\n", "\n");
-    result.replace("\\N", "\n");
-    result.replace("\\,", ",");
-    result.replace("\\;", ";");
-    result.replace("\\\\", "\\");
-    return result;
+    std::wstring result = value;
+
+    // Handle QUOTED-PRINTABLE encoding
+    if (key.find(L"ENCODING=QUOTED-PRINTABLE") != std::wstring::npos) {
+        // Decode =XX hex sequences
+        std::wstring decoded;
+        for (size_t i = 0; i < result.size(); i++) {
+            if (result[i] == L'=' && i + 2 < result.size()) {
+                wchar_t hex[3] = {result[i + 1], result[i + 2], 0};
+                decoded += static_cast<wchar_t>(wcstol(hex, nullptr, 16));
+                i += 2;
+            } else {
+                decoded += result[i];
+            }
+        }
+        result = decoded;
+    }
+
+    // Handle UTF-8 encoding indicator
+    if (key.find(L"CHARSET=UTF-8") != std::wstring::npos) {
+        // Already handled by wstring conversion
+    }
+
+    // Unescape ICS special characters
+    std::wstring unescaped;
+    for (size_t i = 0; i < result.size(); i++) {
+        if (result[i] == L'\\' && i + 1 < result.size()) {
+            switch (result[i + 1]) {
+            case L'n': case L'N': unescaped += L'\n'; i++; break;
+            case L';': unescaped += L';'; i++; break;
+            case L',': unescaped += L','; i++; break;
+            case L'\\': unescaped += L'\\'; i++; break;
+            default: unescaped += result[i]; break;
+            }
+        } else {
+            unescaped += result[i];
+        }
+    }
+
+    return unescaped;
 }

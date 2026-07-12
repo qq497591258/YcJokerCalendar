@@ -1,41 +1,36 @@
-#ifndef EVENTLISTWIDGET_H
-#define EVENTLISTWIDGET_H
+#ifndef EVENTLISTCONTROL_H
+#define EVENTLISTCONTROL_H
 
-#include <QWidget>
-#include <QDate>
-#include <QList>
-#include <QVBoxLayout>
+#include <string>
+#include <vector>
+#include <functional>
 #include "models/Event.h"
 
-class EventListWidget : public QWidget
+class SettingsManager;
+
+// EventListControl - 事件列表（由 MainWindow 管理）
+class EventListControl
 {
-    Q_OBJECT
-
 public:
-    explicit EventListWidget(QWidget *parent = nullptr);
+    EventListControl(SettingsManager* settings);
+    ~EventListControl();
 
-    void setDate(const QDate &date);
+    void setDate(int year, int month, int day);
     void refreshEvents();
 
-signals:
-    void eventEditRequested(int eventId);
-    void eventDeleteRequested(int eventId);
-    void addEventRequested(const QDate &date);
+    std::function<void(int year, int month, int day)> onAddEventRequested;
+    std::function<void(int eventId)> onEditEventRequested;
+    std::function<void(int eventId)> onDeleteEventRequested;
 
-private slots:
-    void onAddClicked();
-    void onEditClicked(int eventId);
-    void onDeleteClicked(int eventId);
+    // 获取格式化后的事件列表文本
+    std::wstring getEventListText() const;
 
 private:
-    void setupUi();
-    void clearEventItems();
-    QWidget* createEventItem(const Event &event);
-
-    QDate m_date;
-    QVBoxLayout *m_layout = nullptr;
-    QVBoxLayout *m_eventLayout = nullptr;
-    QList<QWidget*> m_eventWidgets;
+    SettingsManager* m_settings = nullptr;
+    int m_year = 0;
+    int m_month = 0;
+    int m_day = 0;
+    std::vector<Event> m_events;
 };
 
-#endif // EVENTLISTWIDGET_H
+#endif // EVENTLISTCONTROL_H

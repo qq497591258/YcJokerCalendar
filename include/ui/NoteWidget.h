@@ -1,31 +1,30 @@
-#ifndef NOTEWIDGET_H
-#define NOTEWIDGET_H
+#ifndef NOTECONTROL_H
+#define NOTECONTROL_H
 
-#include <QWidget>
-#include <QDate>
+#include <string>
+#include <functional>
 
-class QTextEdit;
+class SettingsManager;
 
-class NoteWidget : public QWidget
+// NoteControl - 便签控件（由 MainWindow 管理）
+class NoteControl
 {
-    Q_OBJECT
-
 public:
-    explicit NoteWidget(QWidget *parent = nullptr);
+    NoteControl(SettingsManager* settings);
+    ~NoteControl();
 
-    void setDate(const QDate &date);
-    void saveNote();
+    void setDate(int year, int month, int day);
+    void loadNote();
+    void saveNote(const std::wstring& text);
 
-private slots:
-    void onTextChanged();
+    std::wstring getNoteText() const;
 
 private:
-    void setupUi();
-    void loadNote();
-
-    QTextEdit *m_textEdit = nullptr;
-    QDate m_date;
-    bool m_loading = false;
+    SettingsManager* m_settings = nullptr;
+    int m_year = 0;
+    int m_month = 0;
+    int m_day = 0;
+    std::wstring m_noteText;
 };
 
-#endif // NOTEWIDGET_H
+#endif // NOTECONTROL_H

@@ -1,38 +1,41 @@
 #ifndef TRAYICON_H
 #define TRAYICON_H
 
-#include <QObject>
-#include <QSystemTrayIcon>
+#include <windows.h>
+#include <shellapi.h>
+#include <string>
+#include <functional>
 
-class QMenu;
-
-class TrayIcon : public QObject
+class TrayIcon
 {
-    Q_OBJECT
-
 public:
-    explicit TrayIcon(QObject *parent = nullptr);
+    enum MenuItemID {
+        ID_SHOW = 1001,
+        ID_SETTINGS = 1002,
+        ID_ABOUT = 1003,
+        ID_EXIT = 1004
+    };
 
-    void show();
-    void hide();
+    TrayIcon();
+    ~TrayIcon();
 
-signals:
-    void activated();
-    void showCalendar();
-    void showSettings();
-    void quitApp();
+    bool create(HWND hwndOwner, HINSTANCE hInstance, UINT iconResourceID);
+    bool show();
+    bool hide();
+    void setToolTip(const std::wstring& tip);
+    void handleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam);
+    void showContextMenu();
 
-private slots:
-    void onTrayActivated(QSystemTrayIcon::ActivationReason reason);
-    void onTooltipTimer();
+    std::function<void()> onShowClicked;
+    std::function<void()> onSettingsClicked;
+    std::function<void()> onAboutClicked;
+    std::function<void()> onExitClicked;
 
 private:
-    void setupMenu();
-    void updateTooltip();
-
-    QSystemTrayIcon *m_trayIcon = nullptr;
-    QMenu *m_trayMenu = nullptr;
-    QTimer *m_tooltipTimer = nullptr;
+    HWND m_hwndOwner = nullptr;
+    NOTIFYICONDATAW m_nid = {};
+    HMENU m_hMenu = nullptr;
+    bool m_visible = false;
 };
 
 #endif // TRAYICON_H

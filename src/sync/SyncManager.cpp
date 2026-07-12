@@ -2,78 +2,94 @@
 #include "sync/IcsParser.h"
 #include "sync/IcsExporter.h"
 #include "database/EventDao.h"
+#include "database/DatabaseManager.h"
 #include "models/Event.h"
 
-SyncManager::SyncManager(QObject *parent)
-    : QObject(parent)
+SyncManager::SyncManager()
 {
 }
 
-bool SyncManager::importIcs(const QString &filePath)
+bool SyncManager::importIcs(const std::wstring& filePath)
 {
-    emit syncStarted();
+    if (onSyncStarted) onSyncStarted();
 
     IcsParser parser;
-    QList<IcsEvent> icsEvents = parser.parseFile(filePath);
+    auto icsEvents = parser.parseFile(filePath);
 
-    if (icsEvents.isEmpty()) {
-        emit syncFinished(false, tr("未找到可导入的事件"));
+    if (icsEvents.empty()) {
+        if (onSyncFinished) onSyncFinished(false, L"没有找到可导入的事件");
         return false;
     }
 
     EventDao dao;
     int imported = 0;
-    for (const auto &ics : icsEvents) {
+
+    for (const auto& ics : icsEvents) {
         Event event;
         event.title = ics.summary;
         event.description = ics.description;
 
-        // 解析日期
-        if (ics.dtStart.length() >= 8) {
-            event.date = QDate::fromString(ics.dtStart.left(8), "yyyyMMdd");
-        }
-        if (ics.dtStart.length() >= 15) {
-            event.time = QTime::fromString(ics.dtStart.mid(9, 6), "HHmmss");
+        // Parse DTSTART: YYYYMMDD or YYYYMMDDTHHMMSS
+        if (!ics.dtStart.empty()) {
+            if (ics.dtStart.size() >= 8) {
+                event.year = std::stoi(ics.dtStart.substr(0, 4));
+                event.month = std::stoi(ics.dtStart.substr(4, 2));
+                event.day = std::stoi(ics.dtStart.substr(6, 2));
+            }
+            if (ics.dtStart.size() >= 15 && ics.dtStart[8] == L'T') {
+                event.hour = std::stoi(ics.dtStart.substr(9, 2));
+                event.minute = std::stoi(ics.dtStart.substr(11, 2));
+            }
         }
 
-        // 解析重复规则
-        if (ics.rrule.contains("DAILY"))   event.repeatRule = "daily";
-        else if (ics.rrule.contains("WEEKLY"))  event.repeatRule = "weekly";
-        else if (ics.rrule.contains("MONTHLY")) event.repeatRule = "monthly";
-        else if (ics.rrule.contains("YEARLY"))  event.repeatRule = "yearly";
-
-        if (dao.insertEvent(event) >= 0) {
-            imported++;
+        // Parse RRULE
+        if (!ics.rrule.empty()) {
+            if (ics.rrule.find(L"DAILY") != std::wstring::npos) {
+                event.repeatRule = L"daily";
+            } else if (ics.rrule.find(L"WEEKLY") != std::wstring::npos) {
+                event.repeatRule = L"weekly";
+            } else if (ics.rrule.find(L"MONTHLY") != std::wstring::npos) {
+                event.repeatRule = L"monthly";
+            } else if (ics.rrule.find(L"YEARLY") != std::wstring::npos) {
+                event.repeatRule = L"yearly";
+            }
         }
+
+        dao.insertEvent(event);
+        imported++;
+
+        if (onSyncProgress) onSyncProgress((int)(imported * 100 / icsEvents.size()));
     }
 
-    emit syncFinished(true, tr("成功导入 %1 个事件").arg(imported));
+    if (onSyncFinished) onSyncFinished(true, L"成功导入 " + std::to_wstring(imported) + L" 个事件");
     return true;
 }
 
-bool SyncManager::exportIcs(const QString &filePath)
+bool SyncManager::exportIcs(const std::wstring& filePath)
 {
-    emit syncStarted();
+    if (onSyncStarted) onSyncStarted();
 
     EventDao dao;
-    QList<Event> events = dao.getAllEvents();
+    auto events = dao.getAllEvents();
 
     IcsExporter exporter;
-    if (exporter.exportToFile(filePath, events)) {
-        emit syncFinished(true, tr("成功导出 %1 个事件").arg(events.size()));
-        return true;
+    bool ok = exporter.exportToFile(filePath, events);
+
+    if (onSyncFinished) {
+        if (ok) {
+            onSyncFinished(true, L"成功导出 " + std::to_wstring(events.size()) + L" 个事件");
+        } else {
+            onSyncFinished(false, L"导出失败");
+        }
     }
 
-    emit syncFinished(false, tr("导出失败"));
-    return false;
+    return ok;
 }
 
-bool SyncManager::syncWithCalDAV(const QString &url, const QString &username, const QString &password)
+bool SyncManager::syncWithCalDAV(const std::wstring& url, const std::wstring& username, const std::wstring& password)
 {
-    Q_UNUSED(url)
-    Q_UNUSED(username)
-    Q_UNUSED(password)
-    // CalDAV 同步后续实现
-    emit syncFinished(false, tr("CalDAV 同步暂未实现"));
+    // CalDAV sync is not yet implemented
+    if (onSyncStarted) onSyncStarted();
+    if (onSyncFinished) onSyncFinished(false, L"CalDAV 同步功能尚未实现");
     return false;
 }

@@ -1,159 +1,111 @@
 #include "ui/EventDialog.h"
+#include "core/SettingsManager.h"
+#include "database/EventDao.h"
 #include "models/Event.h"
 
-#include <QVBoxLayout>
-#include <QHBoxLayout>
-#include <QFormLayout>
-#include <QLineEdit>
-#include <QTextEdit>
-#include <QDateEdit>
-#include <QTimeEdit>
-#include <QPushButton>
-#include <QComboBox>
-#include <QDialogButtonBox>
+#include <windows.h>
 
-EventDialog::EventDialog(QWidget *parent)
-    : QDialog(parent)
+EventDialog::EventDialog(SettingsManager* settings, HWND parent)
+    : m_settings(settings)
 {
-    setupUi();
 }
 
-void EventDialog::setupUi()
+EventDialog::~EventDialog()
 {
-    setWindowTitle(tr("新建事件"));
-    setMinimumWidth(360);
-
-    auto *mainLayout = new QVBoxLayout(this);
-
-    auto *formLayout = new QFormLayout();
-    formLayout->setSpacing(8);
-
-    // 标题
-    m_titleEdit = new QLineEdit(this);
-    m_titleEdit->setPlaceholderText(tr("事件标题"));
-    m_titleEdit->setMinimumHeight(28);
-    formLayout->addRow(tr("标题:"), m_titleEdit);
-
-    // 日期 + 时间
-    auto *dateTimeLayout = new QHBoxLayout();
-    m_dateEdit = new QDateEdit(this);
-    m_dateEdit->setCalendarPopup(true);
-    m_dateEdit->setDisplayFormat("yyyy-MM-dd");
-    m_dateEdit->setDate(QDate::currentDate());
-    dateTimeLayout->addWidget(m_dateEdit);
-
-    m_timeEdit = new QTimeEdit(this);
-    m_timeEdit->setDisplayFormat("HH:mm");
-    dateTimeLayout->addWidget(m_timeEdit);
-    formLayout->addRow(tr("日期:"), dateTimeLayout);
-
-    // 提醒
-    m_reminderCombo = new QComboBox(this);
-    m_reminderCombo->addItem(tr("无提醒"), 0);
-    m_reminderCombo->addItem(tr("5分钟前"), 5);
-    m_reminderCombo->addItem(tr("15分钟前"), 15);
-    m_reminderCombo->addItem(tr("30分钟前"), 30);
-    m_reminderCombo->addItem(tr("1小时前"), 60);
-    m_reminderCombo->addItem(tr("1天前"), 1440);
-    m_reminderCombo->setCurrentIndex(2); // 默认15分钟
-    formLayout->addRow(tr("提醒:"), m_reminderCombo);
-
-    // 重复
-    m_repeatCombo = new QComboBox(this);
-    m_repeatCombo->addItem(tr("不重复"), "none");
-    m_repeatCombo->addItem(tr("每天"), "daily");
-    m_repeatCombo->addItem(tr("每周"), "weekly");
-    m_repeatCombo->addItem(tr("每月"), "monthly");
-    m_repeatCombo->addItem(tr("每年"), "yearly");
-    formLayout->addRow(tr("重复:"), m_repeatCombo);
-
-    // 颜色标签
-    m_colorCombo = new QComboBox(this);
-    m_colorCombo->addItem(tr("🔵 默认"), "default");
-    m_colorCombo->addItem(tr("🔴 红色"), "red");
-    m_colorCombo->addItem(tr("🔵 蓝色"), "blue");
-    m_colorCombo->addItem(tr("🟢 绿色"), "green");
-    m_colorCombo->addItem(tr("🟠 橙色"), "orange");
-    formLayout->addRow(tr("标签:"), m_colorCombo);
-
-    // 描述
-    m_descEdit = new QTextEdit(this);
-    m_descEdit->setMaximumHeight(80);
-    m_descEdit->setPlaceholderText(tr("事件描述（可选）"));
-    formLayout->addRow(tr("描述:"), m_descEdit);
-
-    mainLayout->addLayout(formLayout);
-
-    // 按钮
-    auto *buttonBox = new QDialogButtonBox(
-        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    auto *okBtn = buttonBox->button(QDialogButtonBox::Ok);
-    auto *cancelBtn = buttonBox->button(QDialogButtonBox::Cancel);
-    if (okBtn) okBtn->setText(tr("保存"));
-    if (cancelBtn) cancelBtn->setText(tr("取消"));
-    connect(buttonBox, &QDialogButtonBox::accepted, this, [this]() {
-        if (!m_titleEdit->text().trimmed().isEmpty()) {
-            accept();
-        }
-    });
-    connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    mainLayout->addWidget(buttonBox);
 }
 
-void EventDialog::setEventDate(const QDate &date)
+DuiLib::CDuiString EventDialog::GetSkinFolder()
 {
-    m_dateEdit->setDate(date);
+    return L"skin\\";
 }
 
-void EventDialog::setEventData(const Event &event)
+DuiLib::CDuiString EventDialog::GetSkinFile()
 {
-    m_eventId = event.id;
-    m_titleEdit->setText(event.title);
-    m_descEdit->setPlainText(event.description);
-    m_dateEdit->setDate(event.date);
-    if (event.time.isValid()) {
-        m_timeEdit->setTime(event.time);
+    return L"event_dialog.xml";
+}
+
+LPCTSTR EventDialog::GetWindowClassName() const
+{
+    return L"YcJokerEventDialog";
+}
+
+void EventDialog::InitWindow()
+{
+    m_pTitleEdit = static_cast<DuiLib::CEditUI*>(m_PaintManager.FindControl(L"EventTitle"));
+    m_pDateEdit = static_cast<DuiLib::CEditUI*>(m_PaintManager.FindControl(L"EventDate"));
+    m_pTimeEdit = static_cast<DuiLib::CEditUI*>(m_PaintManager.FindControl(L"EventTime"));
+    m_pReminderCombo = static_cast<DuiLib::CComboUI*>(m_PaintManager.FindControl(L"ReminderCombo"));
+    m_pRepeatCombo = static_cast<DuiLib::CComboUI*>(m_PaintManager.FindControl(L"RepeatCombo"));
+    m_pDescEdit = static_cast<DuiLib::CRichEditUI*>(m_PaintManager.FindControl(L"EventDesc"));
+    m_pDeleteBtn = static_cast<DuiLib::CButtonUI*>(m_PaintManager.FindControl(L"DeleteBtn"));
+
+    if (m_isEdit) {
+        if (m_pTitleEdit) m_pTitleEdit->SetText(m_event.title.c_str());
+        if (m_pDateEdit) m_pDateEdit->SetText(m_event.dateString().c_str());
+        if (m_pTimeEdit) m_pTimeEdit->SetText(m_event.timeString().c_str());
+        if (m_pDescEdit) m_pDescEdit->SetText(m_event.description.c_str());
+        if (m_pDeleteBtn) m_pDeleteBtn->SetVisible(true);
+    } else {
+        if (m_pDateEdit) m_pDateEdit->SetText(m_event.dateString().c_str());
     }
+}
 
-    // 设置提醒
-    for (int i = 0; i < m_reminderCombo->count(); ++i) {
-        if (m_reminderCombo->itemData(i).toInt() == event.reminderMinutes) {
-            m_reminderCombo->setCurrentIndex(i);
-            break;
+void EventDialog::Notify(DuiLib::TNotifyUI& msg)
+{
+    if (msg.sType == DUI_MSGTYPE_CLICK) {
+        DuiLib::CDuiString senderName = msg.pSender->GetName();
+        if (senderName == L"SaveBtn") {
+            saveEvent();
+        } else if (senderName == L"CancelBtn" || senderName == L"CloseBtn") {
+            Close();
+        } else if (senderName == L"DeleteBtn") {
+            deleteEvent();
         }
     }
-
-    // 设置重复
-    for (int i = 0; i < m_repeatCombo->count(); ++i) {
-        if (m_repeatCombo->itemData(i).toString() == event.repeatRule) {
-            m_repeatCombo->setCurrentIndex(i);
-            break;
-        }
-    }
-
-    // 设置颜色
-    for (int i = 0; i < m_colorCombo->count(); ++i) {
-        if (m_colorCombo->itemData(i).toString() == event.colorTag) {
-            m_colorCombo->setCurrentIndex(i);
-            break;
-        }
-    }
-
-    setWindowTitle(tr("编辑事件"));
 }
 
-void EventDialog::setEventId(int id)
+void EventDialog::setNewEvent(int year, int month, int day)
 {
-    m_eventId = id;
-    if (id >= 0) {
-        setWindowTitle(tr("编辑事件"));
-    }
+    m_isEdit = false;
+    m_event.year = year;
+    m_event.month = month;
+    m_event.day = day;
 }
 
-QString EventDialog::title() const { return m_titleEdit->text().trimmed(); }
-QString EventDialog::description() const { return m_descEdit->toPlainText(); }
-QDate EventDialog::date() const { return m_dateEdit->date(); }
-QTime EventDialog::time() const { return m_timeEdit->time(); }
-int EventDialog::reminderMinutes() const { return m_reminderCombo->currentData().toInt(); }
-QString EventDialog::repeatRule() const { return m_repeatCombo->currentData().toString(); }
-QString EventDialog::colorTag() const { return m_colorCombo->currentData().toString(); }
+void EventDialog::setEditEvent(const Event& event)
+{
+    m_isEdit = true;
+    m_event = event;
+}
+
+void EventDialog::saveEvent()
+{
+    if (m_pTitleEdit) m_event.title = m_pTitleEdit->GetText();
+    if (m_pTimeEdit) {
+        auto timeStr = m_pTimeEdit->GetText();
+        if (!timeStr.IsEmpty()) {
+            swscanf_s(timeStr.GetData(), L"%d:%d", &m_event.hour, &m_event.minute);
+        }
+    }
+    if (m_pDescEdit) m_event.description = m_pDescEdit->GetText();
+
+    EventDao dao;
+    if (m_isEdit) {
+        dao.updateEvent(m_event);
+    } else {
+        dao.insertEvent(m_event);
+    }
+
+    if (onEventSaved) onEventSaved();
+    Close();
+}
+
+void EventDialog::deleteEvent()
+{
+    if (m_isEdit && m_event.id > 0) {
+        EventDao dao;
+        dao.deleteEvent(m_event.id);
+        if (onEventSaved) onEventSaved();
+    }
+    Close();
+}

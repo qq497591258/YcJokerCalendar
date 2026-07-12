@@ -1,104 +1,165 @@
 #include "lunar/Holidays.h"
 #include "lunar/LunarConverter.h"
 
-QList<Holiday> Holidays::holidaysForDate(const QDate &date)
+std::vector<Holiday> Holidays::holidaysForDate(int year, int month, int day)
 {
-    QList<Holiday> result;
+    std::vector<Holiday> result;
 
-    // 公历节日
-    result.append(solarHolidays(date.year(), date.month(), date.day()));
+    auto solar = solarHolidays(year, month, day);
+    result.insert(result.end(), solar.begin(), solar.end());
 
     // 农历节日
-    LunarDate lunar = LunarConverter::solarToLunar(date);
-    result.append(lunarHolidays(lunar.year, lunar.month, lunar.day));
+    LunarDate lunar = LunarConverter::solarToLunar(year, month, day);
+    if (lunar.year > 0) {
+        auto lunarH = lunarHolidays(lunar.year, lunar.month, lunar.day);
+        result.insert(result.end(), lunarH.begin(), lunarH.end());
+    }
 
     return result;
 }
 
-QList<Holiday> Holidays::holidaysForMonth(int year, int month)
+std::vector<Holiday> Holidays::holidaysForMonth(int year, int month)
 {
-    QList<Holiday> result;
-    QDate date(year, month, 1);
+    std::vector<Holiday> result;
+    int daysInMonth[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (month == 2 && (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0))) {
+        daysInMonth[1] = 29;
+    }
+    for (int d = 1; d <= daysInMonth[month - 1]; d++) {
+        auto h = holidaysForDate(year, month, d);
+        result.insert(result.end(), h.begin(), h.end());
+    }
+    return result;
+}
 
-    for (int day = 1; day <= date.daysInMonth(); ++day) {
-        QDate d(year, month, day);
-        auto holidays = holidaysForDate(d);
-        for (auto &h : holidays) {
-            h.date = d;
-            result.append(h);
+std::wstring Holidays::holidayName(int year, int month, int day)
+{
+    auto holidays = holidaysForDate(year, month, day);
+    if (holidays.empty()) return L"";
+    return holidays[0].name;
+}
+
+std::vector<Holiday> Holidays::solarHolidays(int year, int month, int day)
+{
+    std::vector<Holiday> result;
+
+    // 阳历固定节日
+    struct SolarHolidayDef {
+        int month;
+        int day;
+        const wchar_t* name;
+        bool isHoliday;
+    };
+
+    static SolarHolidayDef defs[] = {
+        {1, 1, L"元旦", true},
+        {2, 14, L"情人节", false},
+        {3, 8, L"妇女节", false},
+        {3, 12, L"植树节", false},
+        {4, 1, L"愚人节", false},
+        {5, 1, L"劳动节", true},
+        {5, 4, L"青年节", false},
+        {6, 1, L"儿童节", false},
+        {7, 1, L"建党节", false},
+        {8, 1, L"建军节", false},
+        {9, 10, L"教师节", false},
+        {10, 1, L"国庆节", true},
+        {10, 31, L"万圣节", false},
+        {11, 11, L"光棍节", false},
+        {12, 24, L"平安夜", false},
+        {12, 25, L"圣诞节", false},
+    };
+
+    for (const auto& d : defs) {
+        if (d.month == month && d.day == day) {
+            Holiday h;
+            h.name = d.name;
+            h.year = year;
+            h.month = month;
+            h.day = day;
+            h.isLunar = false;
+            h.isHoliday = d.isHoliday;
+            result.push_back(h);
+        }
+    }
+
+    // 母亲节（5月第二个周日）
+    if (month == 5) {
+        int weekday = getDayOfWeek(year, 5, 1);
+        int secondSunday = 1 + ((7 - weekday) % 7) + 7;
+        if (day == secondSunday) {
+            Holiday h;
+            h.name = L"母亲节";
+            h.year = year; h.month = 5; h.day = day;
+            h.isLunar = false; h.isHoliday = false;
+            result.push_back(h);
+        }
+    }
+
+    // 父亲节（6月第三个周日）
+    if (month == 6) {
+        int weekday = getDayOfWeek(year, 6, 1);
+        int thirdSunday = 1 + ((7 - weekday) % 7) + 14;
+        if (day == thirdSunday) {
+            Holiday h;
+            h.name = L"父亲节";
+            h.year = year; h.month = 6; h.day = day;
+            h.isLunar = false; h.isHoliday = false;
+            result.push_back(h);
         }
     }
 
     return result;
 }
 
-QString Holidays::holidayName(const QDate &date)
+std::vector<Holiday> Holidays::lunarHolidays(int lunarYear, int lunarMonth, int lunarDay)
 {
-    auto holidays = holidaysForDate(date);
-    if (holidays.isEmpty()) return QString();
-    return holidays.first().name;
-}
+    std::vector<Holiday> result;
 
-QList<Holiday> Holidays::solarHolidays(int year, int month, int day)
-{
-    Q_UNUSED(year)
-    QList<Holiday> result;
-
-    auto addHoliday = [&](int m, int d, const QString &name, bool isHol) {
-        if (month == m && day == d) {
-            Holiday h;
-            h.name = name;
-            h.isLunar = false;
-            h.isHoliday = isHol;
-            result.append(h);
-        }
+    struct LunarHolidayDef {
+        int month;
+        int day;
+        const wchar_t* name;
+        bool isHoliday;
     };
 
-    // 公历节日
-    addHoliday(1,  1,  "元旦",     true);
-    addHoliday(2,  14, "情人节",   false);
-    addHoliday(3,  8,  "妇女节",   false);
-    addHoliday(3,  12, "植树节",   false);
-    addHoliday(4,  1,  "愚人节",   false);
-    addHoliday(5,  1,  "劳动节",   true);
-    addHoliday(5,  4,  "青年节",   false);
-    addHoliday(6,  1,  "儿童节",   false);
-    addHoliday(7,  1,  "建党节",   false);
-    addHoliday(8,  1,  "建军节",   false);
-    addHoliday(9,  10, "教师节",   false);
-    addHoliday(10, 1,  "国庆节",   true);
-    addHoliday(12, 25, "圣诞节",   false);
+    static LunarHolidayDef defs[] = {
+        {1, 1, L"春节", true},
+        {1, 2, L"初二", true},
+        {1, 15, L"元宵节", false},
+        {2, 2, L"龙抬头", false},
+        {5, 5, L"端午节", true},
+        {7, 7, L"七夕节", false},
+        {7, 15, L"中元节", false},
+        {8, 15, L"中秋节", true},
+        {9, 9, L"重阳节", false},
+        {12, 8, L"腊八节", false},
+        {12, 23, L"小年", false},
+        {12, 30, L"除夕", true},
+    };
 
-    return result;
-}
-
-QList<Holiday> Holidays::lunarHolidays(int lunarYear, int lunarMonth, int lunarDay)
-{
-    Q_UNUSED(lunarYear)
-    QList<Holiday> result;
-
-    auto addHoliday = [&](int m, int d, const QString &name, bool isHol) {
-        if (lunarMonth == m && lunarDay == d) {
+    for (const auto& d : defs) {
+        if (d.month == lunarMonth && d.day == lunarDay) {
             Holiday h;
-            h.name = name;
+            h.name = d.name;
+            h.year = lunarYear;
+            h.month = lunarMonth;
+            h.day = lunarDay;
             h.isLunar = true;
-            h.isHoliday = isHol;
-            result.append(h);
+            h.isHoliday = d.isHoliday;
+            result.push_back(h);
         }
-    };
-
-    // 农历传统节日
-    addHoliday(1,  1,  "春节",     true);
-    addHoliday(1,  15, "元宵节",   false);
-    addHoliday(2,  2,  "龙抬头",   false);
-    addHoliday(5,  5,  "端午节",   true);
-    addHoliday(7,  7,  "七夕节",   false);
-    addHoliday(7,  15, "中元节",   false);
-    addHoliday(8,  15, "中秋节",   true);
-    addHoliday(9,  9,  "重阳节",   false);
-    addHoliday(12, 8,  "腊八节",   false);
-    addHoliday(12, 23, "小年",     false);
-    addHoliday(12, 30, "除夕",     true);  // 可能是29
+    }
 
     return result;
+}
+
+int Holidays::getDayOfWeek(int year, int month, int day)
+{
+    // Zeller's formula
+    if (month < 3) { month += 12; year--; }
+    int c = year / 100;
+    int y = year % 100;
+    int w = (y + y / 4 + c / 4 - 2 * c + 26 * (month + 1) / 10 + day - 1) % 7;
+    return (w + 7) % 7; // 0=Sunday
 }

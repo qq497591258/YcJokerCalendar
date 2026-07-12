@@ -1,129 +1,52 @@
 #include "ui/DateTimeBar.h"
+#include "core/SettingsManager.h"
+#include "utils/DateTimeFormatter.h"
 #include "lunar/LunarConverter.h"
 #include "lunar/SolarTerms.h"
 #include "lunar/Holidays.h"
 
-#include <QLabel>
-#include <QHBoxLayout>
-#include <QVBoxLayout>
-#include <QTimer>
-#include <QTime>
-#include <QMouseEvent>
+#include <windows.h>
 
-DateTimeBar::DateTimeBar(QWidget *parent)
-    : QWidget(parent)
-    , m_currentDate(QDate::currentDate())
+DateTimeBar::DateTimeBar(SettingsManager* settings)
+    : m_settings(settings)
 {
-    setupUi();
-
-    // 每秒更新时钟
-    auto *timer = new QTimer(this);
-    connect(timer, &QTimer::timeout, this, &DateTimeBar::updateClock);
-    timer->start(1000);
-    updateClock();
-
-    // 初始加载
-    setDate(m_currentDate);
-
-    // 鼠标悬停效果
-    setCursor(Qt::PointingHandCursor);
 }
 
-void DateTimeBar::setupUi()
+DateTimeBar::~DateTimeBar()
 {
-    auto *mainLayout = new QVBoxLayout(this);
-    mainLayout->setContentsMargins(8, 6, 8, 6);
-    mainLayout->setSpacing(2);
-
-    // 第一行：时间（大号，居中）
-    m_timeLabel = new QLabel(this);
-    m_timeLabel->setAlignment(Qt::AlignCenter);
-    QFont timeFont = m_timeLabel->font();
-    timeFont.setPointSize(20);
-    timeFont.setBold(true);
-    m_timeLabel->setFont(timeFont);
-    mainLayout->addWidget(m_timeLabel);
-
-    // 第二行：日期 + 星期（居中）
-    m_dateLabel = new QLabel(this);
-    m_dateLabel->setAlignment(Qt::AlignCenter);
-    QFont dateFont = m_dateLabel->font();
-    dateFont.setPointSize(9);
-    m_dateLabel->setFont(dateFont);
-    mainLayout->addWidget(m_dateLabel);
-
-    // 第三行：农历 + 节气/节日（居中，小号）
-    m_lunarLabel = new QLabel(this);
-    m_lunarLabel->setAlignment(Qt::AlignCenter);
-    QFont lunarFont = m_lunarLabel->font();
-    lunarFont.setPointSize(8);
-    m_lunarLabel->setFont(lunarFont);
-    m_lunarLabel->setStyleSheet("color: #888888;");
-    mainLayout->addWidget(m_lunarLabel);
 }
 
-void DateTimeBar::mousePressEvent(QMouseEvent *event)
+void DateTimeBar::setDate(int year, int month, int day)
 {
-    if (event->button() == Qt::LeftButton) {
-        emit clicked();
-        event->accept();
-    } else {
-        QWidget::mousePressEvent(event);
-    }
+    m_year = year;
+    m_month = month;
+    m_day = day;
 }
 
-void DateTimeBar::setDate(const QDate &date)
+void DateTimeBar::updateDisplay()
 {
-    m_currentDate = date;
-
-    static const QStringList weekDays = {
-        "周日", "周一", "周二", "周三", "周四", "周五", "周六"
-    };
-
-    // 格式：2026年7月3日 周四
-    QString dateText = QString("%1年%2月%3日 %4")
-        .arg(date.year())
-        .arg(date.month())
-        .arg(date.day())
-        .arg(weekDays[date.dayOfWeek() % 7]);
-    m_dateLabel->setText(dateText);
-
-    updateLunarInfo(date);
+    // 由 MainWindow 直接更新 Label 控件
 }
 
-void DateTimeBar::updateLunarInfo(const QDate &date)
+std::wstring DateTimeBar::getTimeText() const
 {
-    // 农历日期
-    LunarDate lunar = LunarConverter::solarToLunar(date);
-    QString lunarText = LunarConverter::lunarDateString(lunar);
-
-    // 节气
-    QString termName = SolarTerms::solarTermName(date);
-
-    // 节日
-    QString holidayName = Holidays::holidayName(date);
-
-    // 组合显示：优先显示节日，其次节气，最后农历
-    QStringList parts;
-    if (!holidayName.isEmpty()) {
-        parts << holidayName;
-    }
-    if (!termName.isEmpty()) {
-        parts << termName;
-    }
-
-    if (parts.isEmpty()) {
-        m_lunarLabel->setText(lunarText);
-        m_lunarLabel->setStyleSheet("color: #888888;");
-    } else {
-        // 有节日或节气时，显示 "农历日期 | 节日/节气"
-        m_lunarLabel->setText(lunarText + "  " + parts.join(" "));
-        m_lunarLabel->setStyleSheet("color: #0078D4;");
-    }
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    auto tmpl = m_settings ? m_settings->timeLineTemplate() : L"%time%";
+    if (tmpl.empty()) tmpl = L"%time%";
+    return DateTimeFormatter::format(tmpl, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
 }
 
-void DateTimeBar::updateClock()
+std::wstring DateTimeBar::getDateText() const
 {
-    QTime now = QTime::currentTime();
-    m_timeLabel->setText(now.toString("HH:mm"));
+    auto tmpl = m_settings ? m_settings->dateLineTemplate() : L"%date%";
+    if (tmpl.empty()) tmpl = L"%date%";
+    return DateTimeFormatter::format(tmpl, m_year, m_month, m_day);
+}
+
+std::wstring DateTimeBar::getLunarText() const
+{
+    auto tmpl = m_settings ? m_settings->lunarLineTemplate() : L"%lunar_date%";
+    if (tmpl.empty()) tmpl = L"%lunar_date%";
+    return DateTimeFormatter::format(tmpl, m_year, m_month, m_day);
 }

@@ -1,124 +1,114 @@
 #include "ui/TrayIcon.h"
-#include "lunar/LunarConverter.h"
-#include "lunar/SolarTerms.h"
-#include "lunar/Holidays.h"
+#include <shellapi.h>
+#include <windows.h>
 
-#include <QMenu>
-#include <QStyle>
-#include <QApplication>
-#include <QFile>
-#include <QDate>
-#include <QTime>
+#define WM_TRAYICON_MSG (WM_USER + 100)
 
-TrayIcon::TrayIcon(QObject *parent)
-    : QObject(parent)
+TrayIcon::TrayIcon()
+    : m_hwndOwner(nullptr)
+    , m_hMenu(nullptr)
+    , m_visible(false)
 {
-    m_trayIcon = new QSystemTrayIcon(this);
+    memset(&m_nid, 0, sizeof(m_nid));
+    m_nid.cbSize = sizeof(NOTIFYICONDATAW);
+    m_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    m_nid.uCallbackMessage = WM_TRAYICON_MSG;
+}
 
-    // 尝试加载应用图标，否则使用系统默认
-    QIcon appIcon;
-    if (QFile::exists(":/icons/app.png")) {
-        appIcon = QIcon(":/icons/app.png");
+TrayIcon::~TrayIcon()
+{
+    hide();
+    if (m_hMenu) DestroyMenu(m_hMenu);
+}
+
+bool TrayIcon::create(HWND hwndOwner, HINSTANCE hInstance, UINT iconResourceID)
+{
+    m_hwndOwner = hwndOwner;
+    m_nid.hWnd = hwndOwner;
+    m_nid.uID = 1;
+    m_nid.hIcon = LoadIconW(hInstance, MAKEINTRESOURCEW(iconResourceID));
+    if (!m_nid.hIcon) {
+        m_nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
     }
-    if (appIcon.isNull()) {
-        // 使用系统日历图标作为后备
-        appIcon = QIcon::fromTheme("calendar", QApplication::style()->standardIcon(QStyle::SP_FileDialogDetailedView));
-    }
-    m_trayIcon->setIcon(appIcon);
-    updateTooltip();
+    wcscpy_s(m_nid.szTip, L"YC知岁日历");
 
-    setupMenu();
+    // Create context menu
+    m_hMenu = CreatePopupMenu();
+    AppendMenuW(m_hMenu, MF_STRING, ID_SHOW, L"显示主窗口");
+    AppendMenuW(m_hMenu, MF_STRING, ID_SETTINGS, L"设置");
+    AppendMenuW(m_hMenu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(m_hMenu, MF_STRING, ID_ABOUT, L"关于");
+    AppendMenuW(m_hMenu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(m_hMenu, MF_STRING, ID_EXIT, L"退出");
 
-    connect(m_trayIcon, &QSystemTrayIcon::activated,
-            this, &TrayIcon::onTrayActivated);
+    return true;
 }
 
-void TrayIcon::setupMenu()
+bool TrayIcon::show()
 {
-    m_trayMenu = new QMenu();
-
-    m_trayMenu->addAction(tr("📅 显示日历"), this, &TrayIcon::showCalendar);
-    m_trayMenu->addAction(tr("⚙️ 设置"), this, &TrayIcon::showSettings);
-    m_trayMenu->addSeparator();
-
-    // 今日信息
-    QString todayInfo = QDate::currentDate().toString("yyyy年M月d日");
-    auto *todayAction = m_trayMenu->addAction(todayInfo);
-    todayAction->setEnabled(false);
-
-    m_trayMenu->addSeparator();
-    m_trayMenu->addAction(tr("退出"), this, &TrayIcon::quitApp);
-
-    m_trayIcon->setContextMenu(m_trayMenu);
+    if (m_visible) return true;
+    m_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    BOOL result = Shell_NotifyIconW(NIM_ADD, &m_nid);
+    m_visible = (result == TRUE);
+    return m_visible;
 }
 
-void TrayIcon::show()
+bool TrayIcon::hide()
 {
-    m_trayIcon->show();
-    updateTooltip();
+    if (!m_visible) return true;
+    BOOL result = Shell_NotifyIconW(NIM_DELETE, &m_nid);
+    m_visible = (result != TRUE);
+    return !m_visible;
 }
 
-void TrayIcon::hide()
+void TrayIcon::setToolTip(const std::wstring& tip)
 {
-    m_trayIcon->hide();
-}
-
-void TrayIcon::onTrayActivated(QSystemTrayIcon::ActivationReason reason)
-{
-    switch (reason) {
-    case QSystemTrayIcon::Trigger:
-        // 左键单击 - 切换日历窗口
-        emit activated();
-        break;
-    case QSystemTrayIcon::DoubleClick:
-        // 双击 - 也显示日历
-        emit activated();
-        break;
-    case QSystemTrayIcon::MiddleClick:
-        // 中键 - 暂无功能
-        break;
-    default:
-        break;
+    wcsncpy_s(m_nid.szTip, tip.c_str(), 127);
+    m_nid.szTip[127] = L'\0';
+    if (m_visible) {
+        m_nid.uFlags = NIF_TIP;
+        Shell_NotifyIconW(NIM_MODIFY, &m_nid);
     }
 }
 
-void TrayIcon::updateTooltip()
+void TrayIcon::handleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
-    QDate today = QDate::currentDate();
-    static const QStringList weekDays = {
-        "周日", "周一", "周二", "周三", "周四", "周五", "周六"
-    };
+    if (uMsg != WM_TRAYICON_MSG) return;
 
-    // 农历信息
-    LunarDate lunar = LunarConverter::solarToLunar(today);
-    QString lunarText = LunarConverter::lunarDateString(lunar);
-
-    // 节气
-    QString termName = SolarTerms::solarTermName(today);
-
-    // 节日
-    QString holidayName = Holidays::holidayName(today);
-
-    // 组合 tooltip：类似 Windows 时间区域
-    // 第一行：时间
-    // 第二行：日期 星期
-    // 第三行：农历 节气/节日
-    QString tooltip = QString("%1\n%2年%3月%4日 %5")
-        .arg(QTime::currentTime().toString("HH:mm"))
-        .arg(today.year())
-        .arg(today.month())
-        .arg(today.day())
-        .arg(weekDays[today.dayOfWeek() % 7]);
-
-    QStringList extraParts;
-    if (!holidayName.isEmpty()) extraParts << holidayName;
-    if (!termName.isEmpty()) extraParts << termName;
-
-    if (!extraParts.isEmpty()) {
-        tooltip += "\n" + lunarText + " " + extraParts.join(" ");
-    } else {
-        tooltip += "\n" + lunarText;
+    switch (LOWORD(lParam)) {
+    case WM_LBUTTONUP:
+    case WM_LBUTTONDBLCLK:
+        if (onShowClicked) onShowClicked();
+        break;
+    case WM_RBUTTONUP:
+        showContextMenu();
+        break;
     }
+}
 
-    m_trayIcon->setToolTip(tooltip);
+void TrayIcon::showContextMenu()
+{
+    if (!m_hMenu || !m_hwndOwner) return;
+
+    POINT pt;
+    GetCursorPos(&pt);
+    SetForegroundWindow(m_hwndOwner);
+    UINT cmd = TrackPopupMenu(m_hMenu, TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD,
+        pt.x, pt.y, 0, m_hwndOwner, nullptr);
+    PostMessageW(m_hwndOwner, WM_NULL, 0, 0);
+
+    switch (cmd) {
+    case ID_SHOW:
+        if (onShowClicked) onShowClicked();
+        break;
+    case ID_SETTINGS:
+        if (onSettingsClicked) onSettingsClicked();
+        break;
+    case ID_ABOUT:
+        if (onAboutClicked) onAboutClicked();
+        break;
+    case ID_EXIT:
+        if (onExitClicked) onExitClicked();
+        break;
+    }
 }

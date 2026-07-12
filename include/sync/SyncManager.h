@@ -1,23 +1,21 @@
 #ifndef SYNCMANAGER_H
 #define SYNCMANAGER_H
 
-#include <QObject>
+#include <string>
+#include <functional>
 
-class SyncManager : public QObject
+class SyncManager
 {
-    Q_OBJECT
-
 public:
-    explicit SyncManager(QObject *parent = nullptr);
+    SyncManager();
 
-    bool importIcs(const QString &filePath);
-    bool exportIcs(const QString &filePath);
-    bool syncWithCalDAV(const QString &url, const QString &username, const QString &password);
+    bool importIcs(const std::wstring& filePath);
+    bool exportIcs(const std::wstring& filePath);
+    bool syncWithCalDAV(const std::wstring& url, const std::wstring& username, const std::wstring& password);
 
-signals:
-    void syncStarted();
-    void syncFinished(bool success, const QString &message);
-    void syncProgress(int percent);
+    std::function<void()> onSyncStarted;
+    std::function<void(bool success, const std::wstring& message)> onSyncFinished;
+    std::function<void(int percent)> onSyncProgress;
 };
 
 #endif // SYNCMANAGER_H

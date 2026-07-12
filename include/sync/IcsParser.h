@@ -1,31 +1,29 @@
 #ifndef ICSPARSER_H
 #define ICSPARSER_H
 
-#include <QObject>
-#include <QList>
-#include <QString>
+#include <string>
+#include <vector>
 #include "models/Event.h"
+
 struct IcsEvent {
-    QString summary;
-    QString description;
-    QString dtStart;
-    QString dtEnd;
-    QString rrule;
-    QString uid;
+    std::wstring summary;
+    std::wstring description;
+    std::wstring dtStart;
+    std::wstring dtEnd;
+    std::wstring rrule;
+    std::wstring uid;
 };
 
-class IcsParser : public QObject
+class IcsParser
 {
-    Q_OBJECT
-
 public:
-    explicit IcsParser(QObject *parent = nullptr);
+    IcsParser();
 
-    QList<IcsEvent> parseFile(const QString &filePath);
-    QList<IcsEvent> parseData(const QByteArray &data);
+    std::vector<IcsEvent> parseFile(const std::wstring& filePath);
+    std::vector<IcsEvent> parseData(const std::string& data);
 
 private:
-    QString decodeIcsValue(const QString &key, const QString &value);
+    std::wstring decodeIcsValue(const std::wstring& key, const std::wstring& value);
 };
 
 #endif // ICSPARSER_H

@@ -1,7 +1,9 @@
 #ifndef APPCORE_H
 #define APPCORE_H
 
-#include <QObject>
+#include <windows.h>
+#include <chrono>
+#include <functional>
 
 class MainWindow;
 class TrayIcon;
@@ -9,29 +11,46 @@ class SettingsManager;
 class DatabaseManager;
 class GlobalHotkey;
 class ReminderManager;
+class HookManager;
 
-class AppCore : public QObject
+class AppCore
 {
-    Q_OBJECT
-
 public:
-    explicit AppCore(QObject *parent = nullptr);
+    AppCore();
     ~AppCore();
 
     bool initialize();
+    void run();
 
-private slots:
-    void onTrayActivated();
-    void onHotkeyPressed();
-    void onShowSettings();
+    // 信号回调
+    std::function<void()> onHotkeyPressed;
+    std::function<void()> onShowWindowRequested;
+    std::function<void()> onClockClicked;
+    std::function<void()> onClockRightClicked;
+
+    MainWindow* mainWindow() const { return m_mainWindow; }
+    SettingsManager* settings() const { return m_settings; }
+    DatabaseManager* dbManager() const;  // 在 .cpp 中实现
+    HookManager* hookManager() const { return m_hookManager; }
 
 private:
+    void onTrayActivated();
+    void onShowSettings();
+
     MainWindow *m_mainWindow = nullptr;
     TrayIcon *m_trayIcon = nullptr;
     SettingsManager *m_settings = nullptr;
-    DatabaseManager *m_dbManager = nullptr;
+    DatabaseManager *m_dbManager = nullptr;  // 不再使用，保留兼容
     GlobalHotkey *m_hotkey = nullptr;
     ReminderManager *m_reminderManager = nullptr;
+    HookManager *m_hookManager = nullptr;
+
+    std::chrono::steady_clock::time_point m_lastClickTime;
+    bool m_lastClickValid = false;
+
+    HWND m_hwndMsg = nullptr;  // 消息窗口句柄（用于接收 WM_HOTKEY 等）
+    static LRESULT CALLBACK MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+    static AppCore* s_instance;
 };
 
 #endif // APPCORE_H

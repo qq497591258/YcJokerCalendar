@@ -1,19 +1,17 @@
 #ifndef ICSEXPORTER_H
 #define ICSEXPORTER_H
 
-#include <QObject>
-#include <QList>
+#include <string>
+#include <vector>
 #include "models/Event.h"
 
-class IcsExporter : public QObject
+class IcsExporter
 {
-    Q_OBJECT
-
 public:
-    explicit IcsExporter(QObject *parent = nullptr);
+    IcsExporter();
 
-    bool exportToFile(const QString &filePath, const QList<Event> &events);
-    QByteArray exportToData(const QList<Event> &events);
+    bool exportToFile(const std::wstring& filePath, const std::vector<Event>& events);
+    std::string exportToData(const std::vector<Event>& events);
 };
 
 #endif // ICSEXPORTER_H

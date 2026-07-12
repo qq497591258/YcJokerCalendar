@@ -1,29 +1,47 @@
 #include "core/AppCore.h"
 
-#include <QApplication>
-#include <QSharedMemory>
-#include <QMessageBox>
+#include <windows.h>
+#include <commctrl.h>
+#include <objbase.h>
+#include <shellapi.h>
 
-int main(int argc, char *argv[])
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
-    QApplication app(argc, argv);
-    app.setApplicationName("WinCal");
-    app.setApplicationVersion("0.1.0");
-    app.setOrganizationName("WinCal");
-
     // 单实例检测
-    QSharedMemory sharedMemory("WinCal_Instance_Check");
-    if (!sharedMemory.create(1)) {
-        QMessageBox::warning(nullptr, QObject::tr("提示"),
-                             QObject::tr("WinCal 已经在运行中！"));
+    HANDLE hMutex = CreateMutexW(nullptr, TRUE, L"YcJokerCalendar_Instance_Check");
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        // 已有实例运行，尝试激活它
+        HWND existingWnd = FindWindow(L"YcJokerCalendarMainWnd", nullptr);
+        if (existingWnd) {
+            // 发送自定义消息让已有实例显示窗口
+            static UINT WM_YCJOKER_SHOW = RegisterWindowMessageW(L"YcJokerCalendar_ShowWindow");
+            if (WM_YCJOKER_SHOW) {
+                PostMessage(existingWnd, WM_YCJOKER_SHOW, 0, 0);
+            }
+            SetForegroundWindow(existingWnd);
+        }
         return 0;
     }
+
+    // 初始化 COM（duilib 需要）
+    CoInitialize(nullptr);
+
+    // 初始化公共控件
+    INITCOMMONCONTROLSEX icex;
+    icex.dwSize = sizeof(icex);
+    icex.dwICC = ICC_WIN95_CLASSES | ICC_BAR_CLASSES | ICC_COOL_CLASSES;
+    InitCommonControlsEx(&icex);
 
     // 初始化核心
     AppCore core;
     if (!core.initialize()) {
+        CoUninitialize();
         return -1;
     }
 
-    return app.exec();
+    // 运行消息循环
+    core.run();
+
+    CoUninitialize();
+    return 0;
 }

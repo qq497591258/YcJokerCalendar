@@ -1,37 +1,52 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(WinCal VERSION 0.1.0 LANGUAGES CXX)
+project(YcJokerCalendar VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(CMAKE_AUTOMOC ON)
-set(CMAKE_AUTORCC ON)
-set(CMAKE_AUTOUIC ON)
+# ============================================================
+# duilib 静态库
+# ============================================================
+set(UILIB_STATIC ON)
+add_subdirectory(3rdparty/duilib)
 
-# Qt6 模块
-find_package(Qt6 REQUIRED COMPONENTS
-    Widgets
-    Network
-    Sql
+# ============================================================
+# SQLite3 静态库
+# ============================================================
+add_library(sqlite3 STATIC
+    3rdparty/sqlite3/sqlite-amalgamation-3470000/sqlite3.c
+)
+target_include_directories(sqlite3 PUBLIC
+    3rdparty/sqlite3/sqlite-amalgamation-3470000
+)
+target_compile_definitions(sqlite3 PRIVATE
+    SQLITE_ENABLE_FTS5
+    SQLITE_ENABLE_JSON1
+    SQLITE_ENABLE_COLUMN_METADATA
+    SQLITE_THREADSAFE=1
+    _UNICODE
+    UNICODE
 )
 
-# 源文件
-set(SOURCES
+# ============================================================
+# 主程序源文件
+# ============================================================
+
+set(ALL_SOURCES
     src/main.cpp
     src/core/AppCore.cpp
     src/core/SettingsManager.cpp
     src/core/ReminderManager.cpp
     src/ui/MainWindow.cpp
-    src/ui/CalendarWidget.cpp
+    src/ui/CalendarControl.cpp
     src/ui/DateTimeBar.cpp
     src/ui/EventDialog.cpp
-    src/ui/EventListWidget.cpp
+    src/ui/EventListControl.cpp
     src/ui/NoteWidget.cpp
     src/ui/SettingsDialog.cpp
     src/ui/TrayIcon.cpp
-    src/models/CalendarModel.cpp
     src/database/DatabaseManager.cpp
     src/database/EventDao.cpp
     src/lunar/LunarConverter.cpp
@@ -39,82 +54,178 @@ set(SOURCES
     src/lunar/Holidays.cpp
     src/utils/GlobalHotkey.cpp
     src/utils/AutoStart.cpp
+    src/utils/DateTimeFormatter.cpp
+    src/utils/HookManager.cpp
     src/sync/IcsParser.cpp
     src/sync/IcsExporter.cpp
     src/sync/SyncManager.cpp
 )
 
-# 头文件
-set(HEADERS
-    include/core/AppCore.h
-    include/core/SettingsManager.h
-    include/core/ReminderManager.h
-    include/ui/MainWindow.h
-    include/ui/CalendarWidget.h
-    include/ui/DateTimeBar.h
-    include/ui/EventDialog.h
-    include/ui/EventListWidget.h
-    include/ui/NoteWidget.h
-    include/ui/SettingsDialog.h
-    include/ui/TrayIcon.h
-    include/models/CalendarModel.h
-    include/models/Event.h
-    include/database/DatabaseManager.h
-    include/database/EventDao.h
-    include/lunar/LunarConverter.h
-    include/lunar/SolarTerms.h
-    include/lunar/Holidays.h
-    include/utils/GlobalHotkey.h
-    include/utils/AutoStart.h
-    include/sync/IcsParser.h
-    include/sync/IcsExporter.h
-    include/sync/SyncManager.h
+add_executable(YcJokerCalendar WIN32
+    ${ALL_SOURCES}
+    resources/app.rc
 )
 
-# 资源文件
-set(RESOURCES
-    resources/resources.qrc
-)
-
-# 可执行文件
-add_executable(WinCal WIN32
-    ${SOURCES}
-    ${HEADERS}
-    ${RESOURCES}
-)
-
-target_include_directories(WinCal PRIVATE
+target_include_directories(YcJokerCalendar PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/hook
+    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/duilib
+    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/duilib/DuiLib
+    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/duilib/DuiLib/Control
+    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/duilib/DuiLib/Core
+    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/duilib/DuiLib/Layout
+    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/duilib/DuiLib/Utils
 )
 
-target_link_libraries(WinCal PRIVATE
-    Qt6::Widgets
-    Qt6::Network
-    Qt6::Sql
+target_link_libraries(YcJokerCalendar PRIVATE
+    duilib
+    sqlite3
+    comctl32
+    shell32
+    advapi32
+    user32
+    gdi32
+    ole32
+    oleaut32
+    uuid
+    imm32
+    winmm
+    version
+    shlwapi
 )
 
-# Windows 特定设置
-if(WIN32)
-    target_compile_definitions(WinCal PRIVATE
-        WIN32_LEAN_AND_MEAN
-        UNICODE
-        _UNICODE
-    )
+target_compile_definitions(YcJokerCalendar PRIVATE
+    WIN32_LEAN_AND_MEAN
+    UNICODE
+    _UNICODE
+    UILIB_STATIC
+    _HAS_STD_BYTE=0
+    DUILIB_NO_ATL
+)
 
-    # 嵌入版本信息
-    configure_file(
-        ${CMAKE_CURRENT_SOURCE_DIR}/resources/version.h.in
-        ${CMAKE_CURRENT_BINARY_DIR}/generated/version.h
-    )
-    target_include_directories(WinCal PRIVATE
-        ${CMAKE_CURRENT_BINARY_DIR}/generated
+# 嵌入版本信息
+configure_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/resources/version.h.in
+    ${CMAKE_CURRENT_BINARY_DIR}/generated/version.h
+)
+target_include_directories(YcJokerCalendar PRIVATE
+    ${CMAKE_CURRENT_BINARY_DIR}/generated
+)
+
+target_compile_options(YcJokerCalendar PRIVATE /source-charset:utf-8)
+
+set_target_properties(YcJokerCalendar PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+)
+
+# 复制皮肤文件到构建目录
+add_custom_command(TARGET YcJokerCalendar POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_SOURCE_DIR}/skin"
+        "${CMAKE_BINARY_DIR}/skin"
+    COMMENT "Copying skin files to build directory"
+)
+
+# 复制资源文件到构建目录
+if(EXISTS "${CMAKE_SOURCE_DIR}/resources/icons")
+    add_custom_command(TARGET YcJokerCalendar POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/resources/icons"
+            "${CMAKE_BINARY_DIR}/skin/icons"
+        COMMENT "Copying icon resources to build directory"
     )
 endif()
 
-# 测试
-option(BUILD_TESTS "Build tests" OFF)
-if(BUILD_TESTS)
-    enable_testing()
-    find_package(Qt6 REQUIRED COMPONENTS Test)
-    add_subdirectory(tests)
+if(EXISTS "${CMAKE_SOURCE_DIR}/resources/sounds")
+    add_custom_command(TARGET YcJokerCalendar POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/resources/sounds"
+            "${CMAKE_BINARY_DIR}/skin/sounds"
+        COMMENT "Copying sound resources to build directory"
+    )
 endif()
+
+if(EXISTS "${CMAKE_SOURCE_DIR}/resources/qss")
+    add_custom_command(TARGET YcJokerCalendar POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/resources/qss"
+            "${CMAKE_BINARY_DIR}/skin/qss"
+        COMMENT "Copying QSS resources to build directory"
+    )
+endif()
+
+# ============================================================
+# Hook DLL (YcJokerHook.dll) - 纯 Win32 + MinHook
+# ============================================================
+
+add_subdirectory(3rdparty/minhook)
+
+add_library(YcJokerHook SHARED
+    hook/YcJokerHook.cpp
+    hook/YcJokerHook.h
+)
+
+target_include_directories(YcJokerHook PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/hook
+    ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/minhook/include
+)
+
+target_link_libraries(YcJokerHook PRIVATE
+    minhook
+    comctl32
+    gdiplus
+)
+
+target_compile_definitions(YcJokerHook PRIVATE
+    WIN32_LEAN_AND_MEAN
+    UNICODE
+    _UNICODE
+    YCJOKERHOOK_EXPORTS
+)
+
+target_compile_options(YcJokerHook PRIVATE /utf-8)
+
+set_target_properties(YcJokerHook PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+)
+
+# ============================================================
+# 注入器 (YcJokerInjector.exe)
+# ============================================================
+
+add_executable(YcJokerInjector
+    hook/YcJokerInjector.cpp
+)
+
+target_compile_definitions(YcJokerInjector PRIVATE
+    WIN32_LEAN_AND_MEAN
+    UNICODE
+    _UNICODE
+)
+
+target_compile_options(YcJokerInjector PRIVATE /utf-8)
+
+set_target_properties(YcJokerInjector PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+)
+
+# ============================================================
+# 外部触发工具 (YcJokerShow.exe)
+# ============================================================
+
+add_executable(YcJokerShow
+    utils/YcJokerShow.cpp
+)
+
+target_compile_definitions(YcJokerShow PRIVATE
+    WIN32_LEAN_AND_MEAN
+    UNICODE
+    _UNICODE
+)
+
+target_compile_options(YcJokerShow PRIVATE /utf-8)
+
+set_target_properties(YcJokerShow PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+)

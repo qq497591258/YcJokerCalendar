@@ -1,97 +1,67 @@
 #include "ui/NoteWidget.h"
 #include "database/DatabaseManager.h"
+#include "models/Event.h"
+#include <sqlite3.h>
 
-#include <QVBoxLayout>
-#include <QTextEdit>
-#include <QSqlQuery>
-#include <QSqlError>
-#include <QTimer>
-#include <QDebug>
-
-NoteWidget::NoteWidget(QWidget *parent)
-    : QWidget(parent)
-    , m_date(QDate::currentDate())
+NoteControl::NoteControl(SettingsManager* settings)
+    : m_settings(settings)
 {
-    setupUi();
 }
 
-void NoteWidget::setupUi()
+NoteControl::~NoteControl()
 {
-    auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(2, 2, 2, 2);
-    layout->setSpacing(2);
-
-    m_textEdit = new QTextEdit(this);
-    m_textEdit->setMaximumHeight(60);
-    m_textEdit->setPlaceholderText(tr("📝 添加便签..."));
-    m_textEdit->setFrameStyle(QFrame::NoFrame);
-    m_textEdit->setStyleSheet(
-        "QTextEdit { background-color: rgba(255,255,240,50); "
-        "border: 1px solid rgba(200,200,180,80); border-radius: 4px; "
-        "padding: 4px; font-size: 11px; }"
-    );
-    connect(m_textEdit, &QTextEdit::textChanged, this, &NoteWidget::onTextChanged);
-    layout->addWidget(m_textEdit);
 }
 
-void NoteWidget::setDate(const QDate &date)
+void NoteControl::setDate(int year, int month, int day)
 {
-    if (m_date != date) {
-        saveNote();
-        m_date = date;
-        loadNote();
-    }
+    m_year = year;
+    m_month = month;
+    m_day = day;
+    loadNote();
 }
 
-void NoteWidget::saveNote()
+void NoteControl::loadNote()
 {
-    if (m_loading) return;
+    sqlite3* db = DatabaseManager::instance().getDatabase();
+    if (!db) return;
 
-    QString content = m_textEdit->toPlainText();
-    QString dateStr = m_date.toString("yyyy-MM-dd");
+    sqlite3_stmt* stmt = nullptr;
+    const char* sql = "SELECT content FROM notes WHERE year=? AND month=? AND day=?";
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) return;
 
-    QSqlQuery query;
-    query.prepare(
-        "INSERT OR REPLACE INTO notes (date, content, updated_at) "
-        "VALUES (?, ?, datetime('now','localtime'))"
-    );
-    query.addBindValue(dateStr);
-    query.addBindValue(content);
+    sqlite3_bind_int(stmt, 1, m_year);
+    sqlite3_bind_int(stmt, 2, m_month);
+    sqlite3_bind_int(stmt, 3, m_day);
 
-    if (!query.exec()) {
-        qWarning() << "Save note failed:" << query.lastError().text();
-    }
-}
-
-void NoteWidget::loadNote()
-{
-    m_loading = true;
-
-    QString dateStr = m_date.toString("yyyy-MM-dd");
-    QSqlQuery query;
-    query.prepare("SELECT content FROM notes WHERE date = ?");
-    query.addBindValue(dateStr);
-
-    m_textEdit->clear();
-
-    if (query.exec() && query.next()) {
-        m_textEdit->setPlainText(query.value(0).toString());
-    }
-
-    m_loading = false;
-}
-
-void NoteWidget::onTextChanged()
-{
-    if (!m_loading) {
-        // 延迟自动保存（1秒后）
-        static QTimer *saveTimer = nullptr;
-        if (!saveTimer) {
-            saveTimer = new QTimer(this);
-            saveTimer->setSingleShot(true);
-            saveTimer->setInterval(1000);
-            connect(saveTimer, &QTimer::timeout, this, &NoteWidget::saveNote);
+    if (sqlite3_step(stmt) == SQLITE_ROW) {
+        const wchar_t* text = reinterpret_cast<const wchar_t*>(sqlite3_column_text16(stmt, 0));
+        if (text) {
+            m_noteText = text;
         }
-        saveTimer->start();
     }
+    sqlite3_finalize(stmt);
+}
+
+void NoteControl::saveNote(const std::wstring& text)
+{
+    m_noteText = text;
+    sqlite3* db = DatabaseManager::instance().getDatabase();
+    if (!db) return;
+
+    sqlite3_stmt* stmt = nullptr;
+    const char* sql = "INSERT OR REPLACE INTO notes (year, month, day, content) VALUES (?, ?, ?, ?)";
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) return;
+
+    sqlite3_bind_int(stmt, 1, m_year);
+    sqlite3_bind_int(stmt, 2, m_month);
+    sqlite3_bind_int(stmt, 3, m_day);
+    sqlite3_bind_text16(stmt, 4, m_noteText.c_str(), (int)m_noteText.size() * sizeof(wchar_t), SQLITE_TRANSIENT);
+
+    sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+}
+
+std::wstring NoteControl::getNoteText() const
+{
+    return m_noteText;
 }

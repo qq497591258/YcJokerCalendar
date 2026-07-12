@@ -1,13 +1,14 @@
 #ifndef HOLIDAYS_H
 #define HOLIDAYS_H
 
-#include <QDate>
-#include <QString>
-#include <QList>
+#include <string>
+#include <vector>
 
 struct Holiday {
-    QString name;
-    QDate date;
+    std::wstring name;
+    int year;
+    int month;
+    int day;
     bool isLunar;   // true = 按农历日期
     bool isHoliday; // true = 假日, false = 纪念日
 };
@@ -15,13 +16,14 @@ struct Holiday {
 class Holidays
 {
 public:
-    static QList<Holiday> holidaysForDate(const QDate &date);
-    static QList<Holiday> holidaysForMonth(int year, int month);
-    static QString holidayName(const QDate &date);
+    static std::vector<Holiday> holidaysForDate(int year, int month, int day);
+    static std::vector<Holiday> holidaysForMonth(int year, int month);
+    static std::wstring holidayName(int year, int month, int day);
 
 private:
-    static QList<Holiday> solarHolidays(int year, int month, int day);
-    static QList<Holiday> lunarHolidays(int lunarYear, int lunarMonth, int lunarDay);
+    static std::vector<Holiday> solarHolidays(int year, int month, int day);
+    static std::vector<Holiday> lunarHolidays(int lunarYear, int lunarMonth, int lunarDay);
+    static int getDayOfWeek(int year, int month, int day);
 };
 
 #endif // HOLIDAYS_H

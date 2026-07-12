@@ -1,38 +1,37 @@
 #ifndef REMINDERMANAGER_H
 #define REMINDERMANAGER_H
 
-#include <QObject>
-#include <QTimer>
-#include <QDateTime>
-#include <QList>
-#include <QSet>
+#include <windows.h>
+#include <vector>
+#include <set>
+#include <functional>
+#include <string>
 #include "models/Event.h"
 
-class ReminderManager : public QObject
+#define REMINDER_TIMER_ID 10001
+
+class ReminderManager
 {
-    Q_OBJECT
-
 public:
-    explicit ReminderManager(QObject *parent = nullptr);
+    ReminderManager();
+    ~ReminderManager();
 
-    void start();
+    void start(HWND hwndOwner = nullptr);
     void stop();
     void checkReminders();
+    void handleTimerEvent();
 
-signals:
-    void reminderTriggered(const Event &event);
-    void reminderDismissed(int eventId);
-
-private slots:
-    void onCheckTimer();
+    std::function<void(const std::wstring& title, const std::wstring& msg)> onReminderTriggered;
 
 private:
     void loadUpcomingEvents();
-    void showNotification(const Event &event);
+    void showReminder(const Event& event);
 
-    QTimer *m_checkTimer = nullptr;
-    QList<Event> m_upcomingEvents;
-    QSet<int> m_notifiedEventIds;  // 已通知的事件ID（避免重复通知）
+    HWND m_hwndTimer = nullptr;
+    UINT_PTR m_timerId = 0;
+    bool m_running = false;
+    std::vector<Event> m_upcomingEvents;
+    std::set<int> m_notifiedEventIds;
 };
 
 #endif // REMINDERMANAGER_H

@@ -24,7 +24,7 @@ void IcsTest::testParseBasicEvent()
         "SUMMARY:测试事件\r\n"
         "DTSTART:20240624T100000\r\n"
         "DTEND:20240624T110000\r\n"
-        "UID:test1@wincal\r\n"
+        "UID:test1@ycjokercalendar\r\n"
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n";
 
@@ -34,7 +34,7 @@ void IcsTest::testParseBasicEvent()
     QCOMPARE(events.size(), 1);
     QCOMPARE(events[0].summary, QString("测试事件"));
     QCOMPARE(events[0].dtStart, QString("20240624T100000"));
-    QCOMPARE(events[0].uid, QString("test1@wincal"));
+    QCOMPARE(events[0].uid, QString("test1@ycjokercalendar"));
 }
 
 void IcsTest::testParseMultiEvent()
@@ -45,12 +45,12 @@ void IcsTest::testParseMultiEvent()
         "BEGIN:VEVENT\r\n"
         "SUMMARY:事件1\r\n"
         "DTSTART:20240624T090000\r\n"
-        "UID:test1@wincal\r\n"
+        "UID:test1@ycjokercalendar\r\n"
         "END:VEVENT\r\n"
         "BEGIN:VEVENT\r\n"
         "SUMMARY:事件2\r\n"
         "DTSTART:20240625T140000\r\n"
-        "UID:test2@wincal\r\n"
+        "UID:test2@ycjokercalendar\r\n"
         "END:VEVENT\r\n"
         "END:VCALENDAR\r\n";
 

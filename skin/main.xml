@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Window size="340,520" sizebox="0,0,0,0" caption="0,0,340,520" 
+        roundcorner="12,12" bkcolor="#FFF8F8F8">
+  <Font id="0" name="Microsoft YaHei UI" size="12" />
+  <Font id="1" name="Microsoft YaHei UI" size="14" bold="true"/>
+  <Font id="2" name="Microsoft YaHei UI" size="20" bold="true"/>
+  <Font id="3" name="Microsoft YaHei UI" size="10" />
+  <Font id="4" name="Microsoft YaHei UI" size="11" />
+  
+  <VerticalLayout name="root" padding="12,12,12,12" bkcolor="#FFF8F8F8">
+    
+    <!-- 日期时间栏 -->
+    <VerticalLayout name="DateTimeBar" height="72" inset="4,4,4,4">
+      <Label name="TimeLabel" font="2" text="14:30" align="center" textcolor="#FF1A1A1A" />
+      <Label name="DateLabel" font="1" text="2026年7月6日" align="center" textcolor="#FF333333" />
+      <Label name="LunarLabel" font="4" text="五月十一" align="center" textcolor="#FF888888" />
+    </VerticalLayout>
+    
+    <!-- 分隔线 -->
+    <Control height="1" bkcolor="#1A000000" />
+    
+    <!-- 日历控件区域 -->
+    <VerticalLayout name="CalendarArea" height="304" >
+      <!-- 导航栏 -->
+      <HorizontalLayout height="32" inset="0,2,0,2">
+        <Button name="PrevMonth" width="32" height="32" 
+                normalimage="" hotimage="" pushedimage=""
+                text="◀" font="0" align="center" textcolor="#FF666666" 
+                hottextcolor="#FF1A1A1A" pushedtextcolor="#FF999999" />
+        <Label name="MonthYearLabel" font="1" text="2026年7月" 
+               align="center" textcolor="#FF1A1A1A" />
+        <Button name="NextMonth" width="32" height="32"
+                normalimage="" hotimage="" pushedimage=""
+                text="▶" font="0" align="center" textcolor="#FF666666"
+                hottextcolor="#FF1A1A1A" pushedtextcolor="#FF999999" />
+      </HorizontalLayout>
+      
+      <!-- 星期标题 -->
+      <HorizontalLayout name="WeekHeader" height="24">
+        <Label text="一" font="3" align="center" textcolor="#FF999999" />
+        <Label text="二" font="3" align="center" textcolor="#FF999999" />
+        <Label text="三" font="3" align="center" textcolor="#FF999999" />
+        <Label text="四" font="3" align="center" textcolor="#FF999999" />
+        <Label text="五" font="3" align="center" textcolor="#FF999999" />
+        <Label text="六" font="3" align="center" textcolor="#FFCC4444" />
+        <Label text="日" font="3" align="center" textcolor="#FFCC4444" />
+      </HorizontalLayout>
+      
+      <!-- 日历网格 - 由 CalendarControl 动态绘制 -->
+      <CalendarControl name="CalendarGrid" height="216" />
+      
+      <!-- 今天按钮 -->
+      <Button name="TodayButton" height="28" padding="40,2,40,2"
+              text="今天" font="0" align="center"
+              normaltextcolor="#FF4488CC" hottextcolor="#FF2266AA" 
+              pushedtextcolor="#FF336699" />
+    </VerticalLayout>
+    
+    <!-- 分隔线 -->
+    <Control height="1" bkcolor="#1A000000" />
+    
+    <!-- 事件列表 -->
+    <VerticalLayout name="EventListArea" height="80" inset="4,4,4,4">
+      <HorizontalLayout height="24">
+        <Label name="EventDateLabel" font="0" text="7月6日 事件" textcolor="#FF1A1A1A" />
+        <Button name="AddEventBtn" width="24" height="24" text="+" font="1" 
+                align="center" textcolor="#FF4488CC" hottextcolor="#FF2266AA" />
+      </HorizontalLayout>
+      <RichEdit name="EventListContent" font="3" multiline="true" vscrollbar="true"
+                textcolor="#FF333333" bkcolor="#00FFFFFF" readonly="true"
+                text="" />
+    </VerticalLayout>
+    
+    <!-- 便签 -->
+    <VerticalLayout name="NoteArea" inset="4,2,4,4">
+      <Label name="NoteLabel" font="3" text="便签" textcolor="#FF888888" />
+      <RichEdit name="NoteEdit" font="3" multiline="true" vscrollbar="true"
+                textcolor="#FF333333" bkcolor="#00FFFFFF"
+                text="" />
+    </VerticalLayout>
+    
+  </VerticalLayout>
+</Window>

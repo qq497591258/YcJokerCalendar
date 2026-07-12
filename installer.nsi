@@ -1,13 +1,13 @@
-; WinCal Windows 安装脚本 (NSIS)
+; YC知岁日历 Windows 安装脚本 (NSIS)
 ; 需要安装 NSIS: https://nsis.sourceforge.io/
 
-!define APPNAME "WinCal"
+!define APPNAME "YC知岁日历"
 !define APPVERSION "0.1.0"
-!define APPEXE "WinCal.exe"
+!define APPEXE "YcJokerCalendar.exe"
 !define APPICON "resources\icons\app.png"
 
 Name "${APPNAME} ${APPVERSION}"
-OutFile "WinCal-${APPVERSION}-Setup.exe"
+OutFile "YcJokerCalendar-${APPVERSION}-Setup.exe"
 InstallDir "$PROGRAMFILES\${APPNAME}"
 InstallDirRegKey HKLM "Software\${APPNAME}" "InstallDir"
 RequestExecutionLevel admin

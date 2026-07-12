@@ -1,67 +1,83 @@
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
-#include <QWidget>
-#include <QDate>
-#include <QPointer>
+#include <UIlib.h>
+#include <windows.h>
+#include <string>
+#include <functional>
 
-class CalendarWidget;
+class CalendarControl;
 class DateTimeBar;
-class EventListWidget;
-class NoteWidget;
+class EventListControl;
+class NoteControl;
 class EventDialog;
-class QGraphicsDropShadowEffect;
+class SettingsManager;
 
-class MainWindow : public QWidget
+class MainWindow : public DuiLib::WindowImplBase
 {
-    Q_OBJECT
-
 public:
-    explicit MainWindow(QWidget *parent = nullptr);
+    MainWindow(SettingsManager *settings);
+    ~MainWindow();
 
     void showAtTrayPosition();
     void toggleVisibility();
+    void resetAutoHide();
+    void setTheme(const std::wstring& theme);
 
-    void setTheme(const QString &theme);
+    // 日期变更回调
+    std::function<void(int year, int month, int day)> onDateSelected;
+    std::function<void()> onSettingsRequested;
 
-signals:
-    void dateSelected(const QDate &date);
-    void settingsRequested();
+    // 获取当前选中日期
+    int selectedYear() const { return m_selectedYear; }
+    int selectedMonth() const { return m_selectedMonth; }
+    int selectedDay() const { return m_selectedDay; }
 
 protected:
-    void paintEvent(QPaintEvent *event) override;
-    bool event(QEvent *event) override;
-    void mousePressEvent(QMouseEvent *event) override;
-    void mouseMoveEvent(QMouseEvent *event) override;
-    void mouseReleaseEvent(QMouseEvent *event) override;
-    void showEvent(QShowEvent *event) override;
+    // WindowImplBase 接口
+    virtual DuiLib::CDuiString GetSkinFolder() override;
+    virtual DuiLib::CDuiString GetSkinFile() override;
+    virtual LPCTSTR GetWindowClassName() const override;
+    virtual void InitWindow() override;
+    virtual void Notify(DuiLib::TNotifyUI& msg) override;
+    virtual LRESULT HandleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam) override;
+    virtual LRESULT OnKillFocus(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) override;
+    virtual LRESULT OnNcHitTest(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) override;
 
-private slots:
-    void onDateChanged(const QDate &date);
-    void onAddEventRequested(const QDate &date);
-    void onEditEventRequested(int eventId);
-    void onEventSaved();
+    // 自定义控件创建
+    virtual DuiLib::CControlUI* CreateControl(LPCTSTR pstrClass) override;
 
 private:
-    void setupUi();
     void positionWindow();
-    void applyShadow();
-    void updateBackground();
+    void updateDateTimeDisplay();
+    void updateCalendarDisplay();
+    void updateEventList();
+    void updateNoteContent();
 
-    CalendarWidget *m_calendar = nullptr;
-    DateTimeBar *m_dateTimeBar = nullptr;
-    EventListWidget *m_eventList = nullptr;
-    NoteWidget *m_noteWidget = nullptr;
-    EventDialog *m_eventDialog = nullptr;
-    QDate m_selectedDate;
-    QString m_currentTheme;
+    SettingsManager *m_settings = nullptr;
+    int m_selectedYear = 0;
+    int m_selectedMonth = 0;
+    int m_selectedDay = 0;
+    std::wstring m_currentTheme;
 
-    // 拖拽支持
-    bool m_dragging = false;
-    QPoint m_dragStartPos;
+    // 控件指针
+    DuiLib::CLabelUI *m_pTimeLabel = nullptr;
+    DuiLib::CLabelUI *m_pDateLabel = nullptr;
+    DuiLib::CLabelUI *m_pLunarLabel = nullptr;
+    DuiLib::CLabelUI *m_pMonthYearLabel = nullptr;
+    DuiLib::CButtonUI *m_pPrevMonthBtn = nullptr;
+    DuiLib::CButtonUI *m_pNextMonthBtn = nullptr;
+    DuiLib::CButtonUI *m_pTodayBtn = nullptr;
+    DuiLib::CButtonUI *m_pAddEventBtn = nullptr;
+    DuiLib::CLabelUI *m_pEventDateLabel = nullptr;
+    DuiLib::CRichEditUI *m_pEventListContent = nullptr;
+    DuiLib::CRichEditUI *m_pNoteEdit = nullptr;
 
-    // 阴影边距
-    static constexpr int SHADOW_MARGIN = 8;
+    // 时间更新定时器
+    UINT_PTR m_timeTimerId = 0;
+    bool m_firstShow = true;  // 首次显示标志，跳过 OnKillFocus 自动隐藏
+    static VOID CALLBACK TimeTimerProc(HWND hwnd, UINT uMsg, UINT_PTR idEvent, DWORD dwTime);
+    static MainWindow* s_instance;
 };
 
 #endif // MAINWINDOW_H

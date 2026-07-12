@@ -1,53 +1,43 @@
 #ifndef SETTINGSDIALOG_H
 #define SETTINGSDIALOG_H
 
-#include <QDialog>
+#include <UIlib.h>
+#include <string>
+#include <functional>
 
-class QComboBox;
-class QCheckBox;
-class QSpinBox;
-class QPushButton;
 class SettingsManager;
 
-class SettingsDialog : public QDialog
+class SettingsDialog : public DuiLib::WindowImplBase
 {
-    Q_OBJECT
-
 public:
-    explicit SettingsDialog(SettingsManager *settings, QWidget *parent = nullptr);
+    SettingsDialog(SettingsManager* settings);
+    ~SettingsDialog();
+
+    std::function<void()> onSettingsChanged;
+    std::function<void()> onInjectRequested;
+    std::function<void()> onUninjectRequested;
 
 protected:
-    bool eventFilter(QObject *watched, QEvent *event) override;
-
-private slots:
-    void accept() override;
+    virtual DuiLib::CDuiString GetSkinFolder() override;
+    virtual DuiLib::CDuiString GetSkinFile() override;
+    virtual LPCTSTR GetWindowClassName() const override;
+    virtual void InitWindow() override;
+    virtual void Notify(DuiLib::TNotifyUI& msg) override;
 
 private:
-    void setupUi();
     void loadSettings();
-    QString keyEventToString(QKeyEvent *event);
+    void saveSettings();
 
-    SettingsManager *m_settings;
+    SettingsManager* m_settings = nullptr;
 
-    // 日历设置
-    QComboBox *m_firstDayCombo = nullptr;
-    QComboBox *m_dateFormatCombo = nullptr;
-
-    // 外观设置
-    QComboBox *m_themeCombo = nullptr;
-    QSpinBox *m_opacitySpin = nullptr;
-
-    // 热键设置
-    QPushButton *m_hotkeyButton = nullptr;
-    bool m_capturingHotkey = false;
-
-    // 系统设置
-    QCheckBox *m_autoStartCheck = nullptr;
-    QCheckBox *m_startMinimizedCheck = nullptr;
-
-    // 提醒设置
-    QComboBox *m_reminderCombo = nullptr;
-    QCheckBox *m_soundCheck = nullptr;
+    // Tab 控件
+    DuiLib::CTabLayoutUI* m_pTabLayout = nullptr;
+    DuiLib::CButtonUI* m_pCalendarTab = nullptr;
+    DuiLib::CButtonUI* m_pAppearanceTab = nullptr;
+    DuiLib::CButtonUI* m_pSystemTab = nullptr;
+    DuiLib::CButtonUI* m_pReminderTab = nullptr;
+    DuiLib::CButtonUI* m_pFormatTab = nullptr;
+    DuiLib::CButtonUI* m_pHookTab = nullptr;
 };
 
 #endif // SETTINGSDIALOG_H

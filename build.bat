@@ -2,37 +2,34 @@
 setlocal enabledelayedexpansion
 chcp 65001 >nul
 echo ============================================
-echo    WinCal Build Script
+echo    YC知岁日历 Build Script
+echo    (duilib + SQLite3 + Win32 API)
 echo ============================================
 echo.
 
 REM ========== Config ==========
-set QT_PATH=E:\Qt\6.11.1\msvc2022_64
 set CMAKE_PATH=E:\Qt\Tools\CMake_64\bin\cmake.exe
 set NINJA_PATH=E:\Qt\Tools\Ninja\ninja.exe
+set BUILD_DIR=build-release
 
 REM ========== Check Environment ==========
-echo [1/5] Checking build environment...
-
-if not exist "%QT_PATH%\bin\qmake.exe" (
-    echo [ERROR] Qt not found! Please set QT_PATH
-    echo    Current: %QT_PATH%
-    pause
-    exit /b 1
-)
-echo [OK] Qt path: %QT_PATH%
+echo [1/4] Checking build environment...
 
 "%CMAKE_PATH%" --version >nul 2>&1
 if errorlevel 1 (
-    echo [ERROR] CMake not found! Please set CMAKE_PATH
-    pause
-    exit /b 1
+    where cmake >nul 2>&1
+    if errorlevel 1 (
+        echo [ERROR] CMake not found! Please install CMake or set CMAKE_PATH
+        pause
+        exit /b 1
+    )
+    set "CMAKE_PATH=cmake"
 )
 echo [OK] CMake ready
 
 REM ========== Setup MSVC ==========
 echo.
-echo [2/5] Setting up MSVC environment...
+echo [2/4] Setting up MSVC environment...
 
 set VSBAT=D:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat
 if not exist "!VSBAT!" set "VSBAT=C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
@@ -46,17 +43,17 @@ if not exist "!VSBAT!" (
     exit /b 1
 )
 
-call "!VSBAT!"
+call "!VSBAT!" >nul 2>&1
 echo [OK] MSVC environment loaded
 
 REM ========== CMake Configure ==========
 echo.
-echo [3/5] CMake configure...
+echo [3/4] CMake configure...
 
-if exist build rmdir /s /q build
-mkdir build
+if exist %BUILD_DIR% rmdir /s /q %BUILD_DIR%
+mkdir %BUILD_DIR%
 
-"%CMAKE_PATH%" -B build -DCMAKE_PREFIX_PATH=%QT_PATH% -G "Ninja" -DCMAKE_MAKE_PROGRAM=%NINJA_PATH% -DCMAKE_BUILD_TYPE=Release
+"%CMAKE_PATH%" -B %BUILD_DIR% -G "Ninja" -DCMAKE_BUILD_TYPE=Release
 if !ERRORLEVEL! neq 0 goto :cmake_failed
 echo [OK] CMake configure success
 goto :cmake_done
@@ -65,9 +62,9 @@ goto :cmake_done
 echo.
 echo [ERROR] CMake configure failed!
 echo    Possible reasons:
-echo    1. Qt path is incorrect (current: %QT_PATH%)
-echo    2. MSVC environment not loaded correctly
-echo    3. Missing required Qt modules
+echo    1. MSVC environment not loaded correctly
+echo    2. Missing duilib or sqlite3 source files
+echo    3. CMakeLists.txt has errors
 pause
 exit /b 1
 
@@ -75,14 +72,17 @@ exit /b 1
 
 REM ========== Build ==========
 echo.
-echo [4/5] Building WinCal...
+echo [4/4] Building YcJokerCalendar...
 
-"%CMAKE_PATH%" --build build --config Release
+cd %BUILD_DIR%
+ninja
 if !ERRORLEVEL! neq 0 goto :build_failed
+cd ..
 echo [OK] Build success
 goto :build_done
 
 :build_failed
+cd ..
 echo.
 echo [ERROR] Build failed! Check error messages above
 pause
@@ -90,30 +90,19 @@ exit /b 1
 
 :build_done
 
-REM ========== Deploy Qt Dependencies ==========
-echo.
-echo [5/5] Deploying Qt runtime dependencies...
-
-set PATH=%QT_PATH%\bin;%PATH%
-
-cd build
-windeployqt --release --no-translations --no-opengl-sw WinCal.exe
-cd ..
-
-if exist build\WinCal.exe (
+if exist %BUILD_DIR%\YcJokerCalendar.exe (
     echo.
     echo ============================================
     echo    Build Complete!
     echo ============================================
     echo.
-    echo    Executable: %CD%\build\WinCal.exe
+    echo    Executable: %CD%\%BUILD_DIR%\YcJokerCalendar.exe
     echo.
-    echo    You can copy all files in the build directory
-    echo    to any location and run WinCal.exe
+    echo    Dependencies: duilib statically linked, Win32 system libraries
     echo.
 ) else (
     echo.
-    echo [ERROR] WinCal.exe not found after build
+    echo [ERROR] YcJokerCalendar.exe not found after build
 )
 
 pause

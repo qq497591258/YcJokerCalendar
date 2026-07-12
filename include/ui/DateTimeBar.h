@@ -1,37 +1,33 @@
 #ifndef DATETIMEBAR_H
 #define DATETIMEBAR_H
 
-#include <QWidget>
-#include <QDate>
+#include <string>
+#include <functional>
 
-class QLabel;
+class SettingsManager;
 
-class DateTimeBar : public QWidget
+// DateTimeBar - 日期时间显示栏（非 duilib 控件，由 MainWindow 管理）
+class DateTimeBar
 {
-    Q_OBJECT
-
 public:
-    explicit DateTimeBar(QWidget *parent = nullptr);
+    DateTimeBar(SettingsManager* settings);
+    ~DateTimeBar();
 
-    void setDate(const QDate &date);
-    void updateLunarInfo(const QDate &date);
+    void setDate(int year, int month, int day);
+    void updateDisplay();
 
-signals:
-    void clicked();
+    std::function<void()> onClicked;
 
-protected:
-    void mousePressEvent(QMouseEvent *event) override;
-
-private slots:
-    void updateClock();
+    // 获取格式化后的文本
+    std::wstring getTimeText() const;
+    std::wstring getDateText() const;
+    std::wstring getLunarText() const;
 
 private:
-    void setupUi();
-
-    QLabel *m_timeLabel = nullptr;
-    QLabel *m_dateLabel = nullptr;
-    QLabel *m_lunarLabel = nullptr;
-    QDate m_currentDate;
+    SettingsManager* m_settings = nullptr;
+    int m_year = 0;
+    int m_month = 0;
+    int m_day = 0;
 };
 
 #endif // DATETIMEBAR_H

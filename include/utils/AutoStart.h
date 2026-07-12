@@ -1,21 +1,19 @@
 #ifndef AUTOSTART_H
 #define AUTOSTART_H
 
-#include <QObject>
+#include <string>
 
-class AutoStart : public QObject
+class AutoStart
 {
-    Q_OBJECT
-
 public:
-    explicit AutoStart(QObject *parent = nullptr);
+    AutoStart();
 
     bool isEnabled() const;
     bool setEnabled(bool enabled);
 
 private:
-    QString m_appPath;
-    QString m_regKey;
+    std::wstring m_appPath;
+    std::wstring m_regKey;
 };
 
 #endif // AUTOSTART_H

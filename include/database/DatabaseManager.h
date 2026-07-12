@@ -1,27 +1,31 @@
 #ifndef DATABASEMANAGER_H
 #define DATABASEMANAGER_H
 
-#include <QObject>
-#include <QString>
-#include <QSqlDatabase>
+#include <string>
+#include <windows.h>
 
-class DatabaseManager : public QObject
+struct sqlite3;
+
+class DatabaseManager
 {
-    Q_OBJECT
-
 public:
-    explicit DatabaseManager(QObject *parent = nullptr);
-    ~DatabaseManager();
+    static DatabaseManager& instance();
 
     bool initialize();
-    QSqlDatabase database() const;
+    void close();
+    sqlite3* getDatabase();
 
 private:
+    DatabaseManager();
+    ~DatabaseManager();
+    DatabaseManager(const DatabaseManager&) = delete;
+    DatabaseManager& operator=(const DatabaseManager&) = delete;
+
     bool createTables();
     bool migrate();
 
-    QString m_dbPath;
-    QSqlDatabase m_db;
+    std::wstring m_dbPath;
+    sqlite3* m_db = nullptr;
 };
 
 #endif // DATABASEMANAGER_H

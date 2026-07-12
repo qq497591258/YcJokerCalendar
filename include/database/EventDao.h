@@ -1,27 +1,30 @@
 #ifndef EVENTDAO_H
 #define EVENTDAO_H
 
-#include <QObject>
-#include <QList>
-#include <QDate>
+#include <vector>
+#include <string>
 #include "models/Event.h"
 
-class EventDao : public QObject
+struct sqlite3;
+
+class EventDao
 {
-    Q_OBJECT
-
 public:
-    explicit EventDao(QObject *parent = nullptr);
+    EventDao();
+    ~EventDao();
 
-    QList<Event> getAllEvents();
+    std::vector<Event> getAllEvents();
     Event getEventById(int id);
-    QList<Event> getEventsByDate(const QDate &date);
-    QList<Event> getEventsByMonth(int year, int month);
-    QList<Event> getUpcomingEvents(int limit = 10);
+    std::vector<Event> getEventsByDate(int year, int month, int day);
+    std::vector<Event> getEventsByMonth(int year, int month);
+    std::vector<Event> getUpcomingEvents(int limit = 10);
 
-    int insertEvent(const Event &event);
-    bool updateEvent(const Event &event);
+    int insertEvent(const Event& event);
+    bool updateEvent(const Event& event);
     bool deleteEvent(int id);
+
+private:
+    Event eventFromStmt(struct sqlite3_stmt* stmt);
 };
 
 #endif // EVENTDAO_H

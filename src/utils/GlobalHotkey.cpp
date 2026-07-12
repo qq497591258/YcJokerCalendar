@@ -1,87 +1,82 @@
 #include "utils/GlobalHotkey.h"
+#include <windows.h>
 
-#ifdef Q_OS_WIN
-#include <Windows.h>
-#endif
-
-#include <QApplication>
-
-GlobalHotkey::GlobalHotkey(QObject *parent)
-    : QObject(parent)
+GlobalHotkey::GlobalHotkey()
+    : m_hotkeyId(1)
+    , m_registered(false)
+    , m_modifiers(0)
+    , m_key(0)
 {
-#ifdef Q_OS_WIN
-    qApp->installNativeEventFilter(this);
-#endif
 }
 
 GlobalHotkey::~GlobalHotkey()
 {
     unregisterHotkey();
-#ifdef Q_OS_WIN
-    qApp->removeNativeEventFilter(this);
-#endif
 }
 
-bool GlobalHotkey::registerHotkey(const QString &sequence)
+bool GlobalHotkey::registerHotkey(const std::wstring& sequence, HWND hwndMsg)
 {
-#ifdef Q_OS_WIN
     unregisterHotkey();
 
-    // 解析热键序列，例如 "Win+C"
-    m_modifiers = MOD_NOREPEAT;
-    m_key = 0;
+    // Parse hotkey sequence like "Ctrl+Alt+D"
+    UINT modifiers = 0;
+    UINT key = 0;
 
-    QStringList parts = sequence.toUpper().split('+');
-    for (const auto &part : parts) {
-        QString key = part.trimmed();
-        if (key == "WIN" || key == "META") {
-            m_modifiers |= MOD_WIN;
-        } else if (key == "CTRL" || key == "CONTROL") {
-            m_modifiers |= MOD_CONTROL;
-        } else if (key == "ALT") {
-            m_modifiers |= MOD_ALT;
-        } else if (key == "SHIFT") {
-            m_modifiers |= MOD_SHIFT;
-        } else if (key.length() == 1) {
-            m_key = VkKeyScanW(key[0].unicode()) & 0xFF;
-        } else if (key == "F1")  { m_key = VK_F1; }
-        else if (key == "F2")  { m_key = VK_F2; }
-        else if (key == "F3")  { m_key = VK_F3; }
-        else if (key == "F4")  { m_key = VK_F4; }
-        else if (key == "F5")  { m_key = VK_F5; }
-        else if (key == "F6")  { m_key = VK_F6; }
-        else if (key == "F7")  { m_key = VK_F7; }
-        else if (key == "F8")  { m_key = VK_F8; }
-        else if (key == "F9")  { m_key = VK_F9; }
-        else if (key == "F10") { m_key = VK_F10; }
-        else if (key == "F11") { m_key = VK_F11; }
-        else if (key == "F12") { m_key = VK_F12; }
-    }
+    std::wstring seq = sequence;
+    // Convert to uppercase for comparison
+    for (auto& c : seq) c = towupper(c);
 
-    if (m_key == 0) return false;
+    if (seq.find(L"CTRL") != std::wstring::npos) modifiers |= MOD_CONTROL;
+    if (seq.find(L"ALT") != std::wstring::npos) modifiers |= MOD_ALT;
+    if (seq.find(L"SHIFT") != std::wstring::npos) modifiers |= MOD_SHIFT;
+    if (seq.find(L"WIN") != std::wstring::npos) modifiers |= MOD_WIN;
 
-    m_hotkeyId = 1; // 使用固定ID（单热键场景）
-    if (!RegisterHotKey(nullptr, m_hotkeyId, m_modifiers, m_key)) {
-        qWarning() << "RegisterHotKey failed, error:" << GetLastError();
+    // Extract the key (last part after '+')
+    size_t lastPlus = seq.rfind(L'+');
+    std::wstring keyStr = (lastPlus != std::wstring::npos) ? seq.substr(lastPlus + 1) : seq;
+
+    // Trim whitespace
+    while (!keyStr.empty() && keyStr.front() == L' ') keyStr.erase(keyStr.begin());
+    while (!keyStr.empty() && keyStr.back() == L' ') keyStr.pop_back();
+
+    if (keyStr.size() == 1 && keyStr[0] >= L'A' && keyStr[0] <= L'Z') {
+        key = L'A' + (keyStr[0] - L'A');
+    } else if (keyStr == L"F1") key = VK_F1;
+    else if (keyStr == L"F2") key = VK_F2;
+    else if (keyStr == L"F3") key = VK_F3;
+    else if (keyStr == L"F4") key = VK_F4;
+    else if (keyStr == L"F5") key = VK_F5;
+    else if (keyStr == L"F6") key = VK_F6;
+    else if (keyStr == L"F7") key = VK_F7;
+    else if (keyStr == L"F8") key = VK_F8;
+    else if (keyStr == L"F9") key = VK_F9;
+    else if (keyStr == L"F10") key = VK_F10;
+    else if (keyStr == L"F11") key = VK_F11;
+    else if (keyStr == L"F12") key = VK_F12;
+    else if (keyStr == L"SPACE") key = VK_SPACE;
+    else if (keyStr == L"TAB") key = VK_TAB;
+    else if (keyStr == L"ENTER") key = VK_RETURN;
+    else if (keyStr == L"ESCAPE") key = VK_ESCAPE;
+    else {
         return false;
     }
 
+    if (!RegisterHotKey(hwndMsg, m_hotkeyId, modifiers, key)) {
+        return false;
+    }
+
+    m_modifiers = modifiers;
+    m_key = key;
     m_registered = true;
     return true;
-#else
-    Q_UNUSED(sequence)
-    return false;
-#endif
 }
 
 void GlobalHotkey::unregisterHotkey()
 {
-#ifdef Q_OS_WIN
     if (m_registered) {
         UnregisterHotKey(nullptr, m_hotkeyId);
         m_registered = false;
     }
-#endif
 }
 
 bool GlobalHotkey::isRegistered() const
@@ -89,18 +84,11 @@ bool GlobalHotkey::isRegistered() const
     return m_registered;
 }
 
-#ifdef Q_OS_WIN
-bool GlobalHotkey::nativeEventFilter(const QByteArray &eventType, void *message, qintptr *result)
+bool GlobalHotkey::handleHotkeyMessage(WPARAM wParam)
 {
-    Q_UNUSED(eventType)
-    Q_UNUSED(result)
-
-    MSG *msg = static_cast<MSG*>(message);
-    if (msg->message == WM_HOTKEY && msg->wParam == m_hotkeyId) {
-        emit hotkeyPressed();
+    if (wParam == m_hotkeyId) {
+        if (onHotkeyPressed) onHotkeyPressed();
         return true;
     }
-
     return false;
 }
-#endif

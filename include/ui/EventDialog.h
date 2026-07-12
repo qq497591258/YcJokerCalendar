@@ -1,49 +1,46 @@
 #ifndef EVENTDIALOG_H
 #define EVENTDIALOG_H
 
-#include <QDialog>
-#include <QDateTime>
-
-class QLineEdit;
-class QTextEdit;
-class QDateEdit;
-class QTimeEdit;
-class QComboBox;
+#include <UIlib.h>
+#include <string>
+#include <functional>
 #include "models/Event.h"
 
-class EventDialog : public QDialog
+class SettingsManager;
+
+class EventDialog : public DuiLib::WindowImplBase
 {
-    Q_OBJECT
-
 public:
-    explicit EventDialog(QWidget *parent = nullptr);
+    EventDialog(SettingsManager* settings, HWND parent);
+    ~EventDialog();
 
-    void setEventDate(const QDate &date);
-    void setEventData(const Event &event);
-    void setEventId(int id);
+    void setNewEvent(int year, int month, int day);
+    void setEditEvent(const Event& event);
 
-    QString title() const;
-    QString description() const;
-    QDate date() const;
-    QTime time() const;
-    int reminderMinutes() const;
-    QString repeatRule() const;
-    QString colorTag() const;
+    std::function<void()> onEventSaved;
 
-signals:
-    void eventSaved();
+protected:
+    virtual DuiLib::CDuiString GetSkinFolder() override;
+    virtual DuiLib::CDuiString GetSkinFile() override;
+    virtual LPCTSTR GetWindowClassName() const override;
+    virtual void InitWindow() override;
+    virtual void Notify(DuiLib::TNotifyUI& msg) override;
 
 private:
-    void setupUi();
+    void saveEvent();
+    void deleteEvent();
 
-    QLineEdit *m_titleEdit = nullptr;
-    QTextEdit *m_descEdit = nullptr;
-    QDateEdit *m_dateEdit = nullptr;
-    QTimeEdit *m_timeEdit = nullptr;
-    QComboBox *m_reminderCombo = nullptr;
-    QComboBox *m_repeatCombo = nullptr;
-    QComboBox *m_colorCombo = nullptr;
-    int m_eventId = -1;
+    SettingsManager* m_settings = nullptr;
+    Event m_event;
+    bool m_isEdit = false;
+
+    DuiLib::CEditUI* m_pTitleEdit = nullptr;
+    DuiLib::CEditUI* m_pDateEdit = nullptr;
+    DuiLib::CEditUI* m_pTimeEdit = nullptr;
+    DuiLib::CComboUI* m_pReminderCombo = nullptr;
+    DuiLib::CComboUI* m_pRepeatCombo = nullptr;
+    DuiLib::CRichEditUI* m_pDescEdit = nullptr;
+    DuiLib::CButtonUI* m_pDeleteBtn = nullptr;
 };
 
 #endif // EVENTDIALOG_H

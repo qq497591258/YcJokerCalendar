@@ -1,45 +1,47 @@
 #ifndef LUNARCONVERTER_H
 #define LUNARCONVERTER_H
 
-#include <QDate>
-#include <QString>
+#include <string>
 
 struct LunarDate {
     int year;
     int month;
     int day;
     bool isLeapMonth = false;
-    QString yearGanZhi;    // 天干地支年
-    QString monthGanZhi;   // 天干地支月
-    QString dayGanZhi;     // 天干地支日
-    QString animalYear;    // 生肖年
+    std::wstring yearGanZhi;    // 天干地支年
+    std::wstring monthGanZhi;   // 天干地支月
+    std::wstring dayGanZhi;     // 天干地支日
+    std::wstring animalYear;    // 生肖年
 };
 
 class LunarConverter
 {
 public:
-    static LunarDate solarToLunar(const QDate &solarDate);
-    static QDate lunarToSolar(int year, int month, int day, bool isLeapMonth = false);
-    static QString lunarDateString(const LunarDate &lunar);
-    static QString ganZhiYear(int lunarYear);
-    static QString animalYear(int lunarYear);
+    static LunarDate solarToLunar(int year, int month, int day);
+    static void lunarToSolar(int lunarYear, int lunarMonth, int lunarDay, bool isLeapMonth, int& outYear, int& outMonth, int& outDay);
+    static std::wstring lunarDateString(const LunarDate& lunar);
+    static std::wstring lunarDayString(int day);
+    static std::wstring lunarMonthString(int month);
+    static std::wstring ganZhiYear(int lunarYear);
+    static std::wstring animalYear(int lunarYear);
 
-    // 公开访问（CalendarWidget 需要直接访问月名/日名数组）
-    static const QString lunarMonthNames[];
-    static const QString lunarDayNames[];
+    // 公开访问
+    static const wchar_t* lunarMonthNames[];
+    static const wchar_t* lunarDayNames[];
 
 private:
-    // 农历数据表 (1900-2100)
     static const unsigned int lunarInfo[];
-    static const QString ganNames[];
-    static const QString zhiNames[];
-    static const QString animalNames[];
+    static const wchar_t* ganNames[];
+    static const wchar_t* zhiNames[];
+    static const wchar_t* animalNames[];
 
     static int daysInLunarYear(int year);
     static int daysInLunarMonth(int year, int month);
     static bool isLeapMonth(int year, int month);
     static int leapMonth(int year);
     static int daysInLeapMonth(int year);
+    static long long daysBetween(int y1, int m1, int d1, int y2, int m2, int d2);
+    static void addDaysToDate(int year, int month, int day, int daysToAdd, int& outYear, int& outMonth, int& outDay);
 };
 
 #endif // LUNARCONVERTER_H

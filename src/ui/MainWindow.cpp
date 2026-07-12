@@ -1,317 +1,384 @@
 #include "ui/MainWindow.h"
-#include <QMouseEvent>
-#include "ui/CalendarWidget.h"
+#include "ui/CalendarControl.h"
 #include "ui/DateTimeBar.h"
-#include "ui/EventListWidget.h"
-#include "ui/NoteWidget.h"
 #include "ui/EventDialog.h"
+#include "core/SettingsManager.h"
 #include "database/EventDao.h"
+#include "database/DatabaseManager.h"
 #include "models/Event.h"
+#include "lunar/LunarConverter.h"
+#include "lunar/Holidays.h"
+#include "lunar/SolarTerms.h"
+#include "utils/DateTimeFormatter.h"
 
-#include <QVBoxLayout>
-#include <QFrame>
-#include <QScreen>
-#include <QGuiApplication>
-#include <QPainter>
-#include <QPainterPath>
-#include <QApplication>
-#include <QGraphicsDropShadowEffect>
-#include <QWindow>
-#include <QTimer>
+#include <sqlite3.h>
+#include <windows.h>
+#include <commctrl.h>
+#include <chrono>
 
-MainWindow::MainWindow(QWidget *parent)
-    : QWidget(parent)
-    , m_selectedDate(QDate::currentDate())
-    , m_currentTheme("light")
+MainWindow* MainWindow::s_instance = nullptr;
+
+MainWindow::MainWindow(SettingsManager *settings)
+    : m_settings(settings)
+    , m_currentTheme(L"light")
 {
-    // 无边框 + 置顶 + 工具窗口（不在任务栏显示）
-    setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool);
-    setAttribute(Qt::WA_TranslucentBackground);
-    setAttribute(Qt::WA_DeleteOnClose, false);
+    s_instance = this;
 
-    // 固定大小，考虑阴影边距
-    setFixedSize(340 + SHADOW_MARGIN * 2, 520 + SHADOW_MARGIN * 2);
-
-    setupUi();
-    applyShadow();
+    // 获取当前日期
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    m_selectedYear = st.wYear;
+    m_selectedMonth = st.wMonth;
+    m_selectedDay = st.wDay;
 }
 
-void MainWindow::setupUi()
+MainWindow::~MainWindow()
 {
-    // 内容区域放在阴影边距内
-    auto *mainWidget = new QWidget(this);
-    mainWidget->setGeometry(SHADOW_MARGIN, SHADOW_MARGIN,
-                            width() - SHADOW_MARGIN * 2,
-                            height() - SHADOW_MARGIN * 2);
-    mainWidget->setObjectName("mainContent");
-
-    auto *mainLayout = new QVBoxLayout(mainWidget);
-    mainLayout->setContentsMargins(12, 12, 12, 12);
-    mainLayout->setSpacing(4);
-
-    // 日期时间栏
-    m_dateTimeBar = new DateTimeBar(this);
-    mainLayout->addWidget(m_dateTimeBar);
-
-    // 分隔线
-    auto *separator1 = new QFrame(this);
-    separator1->setFrameShape(QFrame::HLine);
-    separator1->setFixedHeight(1);
-    separator1->setStyleSheet("background-color: rgba(0,0,0,30);");
-    mainLayout->addWidget(separator1);
-
-    // 日历控件
-    m_calendar = new CalendarWidget(this);
-    mainLayout->addWidget(m_calendar, 1);
-
-    // 分隔线
-    auto *separator2 = new QFrame(this);
-    separator2->setFrameShape(QFrame::HLine);
-    separator2->setFixedHeight(1);
-    separator2->setStyleSheet("background-color: rgba(0,0,0,30);");
-    mainLayout->addWidget(separator2);
-
-    // 事件列表
-    m_eventList = new EventListWidget(this);
-    mainLayout->addWidget(m_eventList);
-
-    // 便签
-    m_noteWidget = new NoteWidget(this);
-    mainLayout->addWidget(m_noteWidget);
-
-    // 信号连接
-    connect(m_calendar, &CalendarWidget::dateSelected, this, &MainWindow::onDateChanged);
-    connect(m_calendar, &CalendarWidget::dateSelected, m_dateTimeBar, &DateTimeBar::setDate);
-    connect(m_calendar, &CalendarWidget::dateSelected, m_eventList, &EventListWidget::setDate);
-    connect(m_calendar, &CalendarWidget::dateSelected, m_noteWidget, &NoteWidget::setDate);
-
-    // 点击时间区域切换日历显示/隐藏
-    connect(m_dateTimeBar, &DateTimeBar::clicked, this, &MainWindow::toggleVisibility);
-
-    // 事件列表信号
-    connect(m_eventList, &EventListWidget::addEventRequested, this, &MainWindow::onAddEventRequested);
-    connect(m_eventList, &EventListWidget::eventEditRequested, this, &MainWindow::onEditEventRequested);
-
-    // 初始化日期
-    m_dateTimeBar->setDate(m_selectedDate);
-    m_eventList->setDate(m_selectedDate);
-    m_noteWidget->setDate(m_selectedDate);
+    if (m_timeTimerId) {
+        KillTimer(GetHWND(), m_timeTimerId);
+    }
+    s_instance = nullptr;
 }
 
-void MainWindow::applyShadow()
+DuiLib::CDuiString MainWindow::GetSkinFolder()
 {
-    // Qt 图形阴影效果
-    auto *shadow = new QGraphicsDropShadowEffect(this);
-    shadow->setBlurRadius(20);
-    shadow->setColor(QColor(0, 0, 0, 80));
-    shadow->setOffset(0, 4);
-    this->setGraphicsEffect(shadow);
+    return L"skin\\";
+}
+
+DuiLib::CDuiString MainWindow::GetSkinFile()
+{
+    return L"main.xml";
+}
+
+LPCTSTR MainWindow::GetWindowClassName() const
+{
+    return L"YcJokerCalendarMainWnd";
+}
+
+DuiLib::CControlUI* MainWindow::CreateControl(LPCTSTR pstrClass)
+{
+    if (_tcsicmp(pstrClass, L"CalendarControl") == 0) {
+        return new CalendarControl();
+    }
+    return nullptr;
+}
+
+void MainWindow::InitWindow()
+{
+    // 获取控件指针
+    m_pTimeLabel = static_cast<DuiLib::CLabelUI*>(m_PaintManager.FindControl(L"TimeLabel"));
+    m_pDateLabel = static_cast<DuiLib::CLabelUI*>(m_PaintManager.FindControl(L"DateLabel"));
+    m_pLunarLabel = static_cast<DuiLib::CLabelUI*>(m_PaintManager.FindControl(L"LunarLabel"));
+    m_pMonthYearLabel = static_cast<DuiLib::CLabelUI*>(m_PaintManager.FindControl(L"MonthYearLabel"));
+    m_pPrevMonthBtn = static_cast<DuiLib::CButtonUI*>(m_PaintManager.FindControl(L"PrevMonth"));
+    m_pNextMonthBtn = static_cast<DuiLib::CButtonUI*>(m_PaintManager.FindControl(L"NextMonth"));
+    m_pTodayBtn = static_cast<DuiLib::CButtonUI*>(m_PaintManager.FindControl(L"TodayButton"));
+    m_pAddEventBtn = static_cast<DuiLib::CButtonUI*>(m_PaintManager.FindControl(L"AddEventBtn"));
+    m_pEventDateLabel = static_cast<DuiLib::CLabelUI*>(m_PaintManager.FindControl(L"EventDateLabel"));
+    m_pEventListContent = static_cast<DuiLib::CRichEditUI*>(m_PaintManager.FindControl(L"EventListContent"));
+    m_pNoteEdit = static_cast<DuiLib::CRichEditUI*>(m_PaintManager.FindControl(L"NoteEdit"));
+
+    // 初始化显示
+    updateDateTimeDisplay();
+    updateCalendarDisplay();
+    updateEventList();
+    updateNoteContent();
+
+    // 启动时间更新定时器（每秒）
+    m_timeTimerId = SetTimer(GetHWND(), 1001, 1000, TimeTimerProc);
+
+    // 初始隐藏（AppCore::run 会在创建后显式显示）
+    ShowWindow(false);
+}
+
+VOID CALLBACK MainWindow::TimeTimerProc(HWND hwnd, UINT, UINT_PTR idEvent, DWORD)
+{
+    if (s_instance) {
+        s_instance->updateDateTimeDisplay();
+    }
+}
+
+void MainWindow::Notify(DuiLib::TNotifyUI& msg)
+{
+    if (msg.sType == DUI_MSGTYPE_CLICK) {
+        if (msg.pSender == m_pPrevMonthBtn) {
+            m_selectedMonth--;
+            if (m_selectedMonth < 1) { m_selectedMonth = 12; m_selectedYear--; }
+            updateCalendarDisplay();
+        } else if (msg.pSender == m_pNextMonthBtn) {
+            m_selectedMonth++;
+            if (m_selectedMonth > 12) { m_selectedMonth = 1; m_selectedYear++; }
+            updateCalendarDisplay();
+        } else if (msg.pSender == m_pTodayBtn) {
+            SYSTEMTIME st;
+            GetLocalTime(&st);
+            m_selectedYear = st.wYear;
+            m_selectedMonth = st.wMonth;
+            m_selectedDay = st.wDay;
+            updateCalendarDisplay();
+            updateEventList();
+            updateNoteContent();
+        } else if (msg.pSender == m_pAddEventBtn) {
+            if (onDateSelected) {
+                onDateSelected(m_selectedYear, m_selectedMonth, m_selectedDay);
+            }
+        }
+    }
+}
+
+LRESULT MainWindow::HandleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+    if (uMsg == WM_USER + 100) {
+        // 启用 OnKillFocus 自动隐藏
+        m_firstShow = false;
+        return 0;
+    }
+    return __super::HandleMessage(uMsg, wParam, lParam);
+}
+
+LRESULT MainWindow::OnKillFocus(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+{
+    bHandled = FALSE;
+    // 首次显示时不自动隐藏
+    if (m_firstShow) {
+        return 0;
+    }
+    // 延迟隐藏，避免与托盘点击冲突
+    SetTimer(GetHWND(), 1002, 300, [](HWND hwnd, UINT, UINT_PTR idEvent, DWORD) {
+        KillTimer(hwnd, idEvent);
+        if (s_instance) {
+            POINT pt;
+            GetCursorPos(&pt);
+            RECT rc;
+            GetWindowRect(hwnd, &rc);
+            if (!PtInRect(&rc, pt)) {
+                s_instance->ShowWindow(false);
+            }
+        }
+    });
+    return 0;
+}
+
+LRESULT MainWindow::OnNcHitTest(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+{
+    // 只在顶部小区域允许拖拽窗口
+    POINT pt;
+    pt.x = GET_X_LPARAM(lParam);
+    pt.y = GET_Y_LPARAM(lParam);
+    ::ScreenToClient(GetHWND(), &pt);
+
+    RECT rcClient;
+    ::GetClientRect(GetHWND(), &rcClient);
+
+    // 只在顶部 12px 区域（padding 区域）允许拖拽
+    if (pt.y < 12) {
+        bHandled = TRUE;
+        return HTCAPTION;
+    }
+
+    bHandled = FALSE;
+    return 0;
 }
 
 void MainWindow::showAtTrayPosition()
 {
     positionWindow();
-    show();
-    raise();
-    activateWindow();
+
+    HWND hwnd = GetHWND();
+    if (!hwnd) return;
+
+    RECT rc;
+    GetWindowRect(hwnd, &rc);
+
+    // 设置 TOPMOST 并显示窗口
+    SetWindowPos(hwnd, HWND_TOPMOST,
+        rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top,
+        SWP_NOSIZE | SWP_NOACTIVATE);
+
+    ShowWindow(true);
+    
+    // 启用 m_firstShow 保护，防止 OnKillFocus 立即隐藏
+    m_firstShow = true;
+
+    // 强制前台
+    DWORD foregroundThreadId = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
+    DWORD currentThreadId = GetCurrentThreadId();
+    bool attached = false;
+    if (foregroundThreadId != currentThreadId) {
+        attached = AttachThreadInput(currentThreadId, foregroundThreadId, TRUE);
+    }
+
+    SetForegroundWindow(hwnd);
+    BringWindowToTop(hwnd);
+
+    if (attached) {
+        AttachThreadInput(currentThreadId, foregroundThreadId, FALSE);
+    }
+
+    // 短暂延迟后取消 TOPMOST 并启用自动隐藏
+    SetTimer(hwnd, 1003, 500, [](HWND h, UINT, UINT_PTR id, DWORD) {
+        KillTimer(h, id);
+        SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        // 延迟启用 OnKillFocus 自动隐藏
+        ::PostMessageW(h, WM_USER + 100, 0, 0);
+    });
 }
 
 void MainWindow::toggleVisibility()
 {
-    if (isVisible()) {
-        hide();
+    if (::IsWindowVisible(GetHWND())) {
+        ShowWindow(false);
     } else {
         showAtTrayPosition();
     }
 }
 
-void MainWindow::setTheme(const QString &theme)
+void MainWindow::resetAutoHide()
+{
+    // 重新启用 m_firstShow 保护，防止 OnKillFocus 自动隐藏窗口
+    // 在 Windows 日历弹窗抢走焦点时调用
+    m_firstShow = true;
+    // 1 秒后允许自动隐藏（给用户足够时间看到窗口）
+    SetTimer(GetHWND(), 1003, 1000, [](HWND h, UINT, UINT_PTR id, DWORD) {
+        KillTimer(h, id);
+        if (s_instance) {
+            s_instance->m_firstShow = false;
+        }
+    });
+}
+
+void MainWindow::setTheme(const std::wstring& theme)
 {
     m_currentTheme = theme;
-    updateBackground();
-}
-
-void MainWindow::onDateChanged(const QDate &date)
-{
-    m_selectedDate = date;
-    emit dateSelected(date);
-}
-
-void MainWindow::paintEvent(QPaintEvent *event)
-{
-    Q_UNUSED(event)
-
-    QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
-
-    // 内容区域
-    QRect contentRect(SHADOW_MARGIN, SHADOW_MARGIN,
-                      width() - SHADOW_MARGIN * 2,
-                      height() - SHADOW_MARGIN * 2);
-
-    // 绘制圆角背景
-    QColor bgColor;
-    if (m_currentTheme == "dark") {
-        bgColor = QColor(32, 32, 32, 245);
-    } else {
-        bgColor = QColor(248, 248, 248, 248);
+    // 更新背景色 - 通过设置主容器的背景色属性
+    DuiLib::CControlUI* pRoot = m_PaintManager.GetRoot();
+    if (pRoot) {
+        if (theme == L"dark") {
+            pRoot->SetBkColor(0xFF202020);
+        } else {
+            pRoot->SetBkColor(0xFFF8F8F8);
+        }
     }
-
-    painter.setBrush(bgColor);
-    painter.setPen(Qt::NoPen);
-    painter.drawRoundedRect(contentRect, 12, 12);
-
-    // 绘制边框
-    QColor borderColor = (m_currentTheme == "dark")
-        ? QColor(60, 60, 60, 150)
-        : QColor(210, 210, 210, 200);
-    painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen(borderColor, 1));
-    painter.drawRoundedRect(contentRect, 12, 12);
-}
-
-void MainWindow::updateBackground()
-{
-    update();
-    // 更新子控件样式
-    QString style = (m_currentTheme == "dark")
-        ? "background-color: rgba(32,32,32,0); color: #e0e0e0;"
-        : "background-color: rgba(248,248,248,0); color: #1a1a1a;";
-    findChild<QWidget*>("mainContent")->setStyleSheet(style);
-}
-
-bool MainWindow::event(QEvent *event)
-{
-    // 点击窗口外部自动关闭
-    if (event->type() == QEvent::WindowDeactivate) {
-        // 延迟隐藏，避免与托盘点击冲突
-        QTimer::singleShot(100, this, [this]() {
-            if (!underMouse()) {
-                hide();
-            }
-        });
-    }
-    return QWidget::event(event);
-}
-
-void MainWindow::mousePressEvent(QMouseEvent *event)
-{
-    if (event->button() == Qt::LeftButton) {
-        m_dragging = true;
-        m_dragStartPos = event->globalPosition().toPoint() - frameGeometry().topLeft();
-        event->accept();
-    }
-}
-
-void MainWindow::mouseMoveEvent(QMouseEvent *event)
-{
-    if (m_dragging && (event->buttons() & Qt::LeftButton)) {
-        move(event->globalPosition().toPoint() - m_dragStartPos);
-        event->accept();
-    }
-}
-
-void MainWindow::mouseReleaseEvent(QMouseEvent *event)
-{
-    m_dragging = false;
-    event->accept();
-}
-
-void MainWindow::showEvent(QShowEvent *event)
-{
-    QWidget::showEvent(event);
-    // 每次显示时刷新日期
-    m_dateTimeBar->setDate(m_selectedDate);
-    activateWindow();
+    InvalidateRect(GetHWND(), nullptr, TRUE);
 }
 
 void MainWindow::positionWindow()
 {
-    // 获取鼠标所在屏幕（多显示器支持）
-    QScreen *screen = nullptr;
-    QCursor cursor;
-    for (auto *s : QGuiApplication::screens()) {
-        if (s->geometry().contains(cursor.pos())) {
-            screen = s;
-            break;
+    // 获取鼠标所在显示器
+    POINT pt;
+    GetCursorPos(&pt);
+    HMONITOR monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi = {};
+    mi.cbSize = sizeof(mi);
+    GetMonitorInfoW(monitor, &mi);
+
+    RECT rcWork = mi.rcWork;
+    RECT rcWnd;
+    GetWindowRect(GetHWND(), &rcWnd);
+    int w = rcWnd.right - rcWnd.left;
+    int h = rcWnd.bottom - rcWnd.top;
+
+    int x = rcWork.right - w;
+    int y = rcWork.bottom - h;
+
+    SetWindowPos(GetHWND(), nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+}
+
+void MainWindow::updateDateTimeDisplay()
+{
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+
+    if (m_pTimeLabel) {
+        wchar_t buf[32];
+        swprintf_s(buf, L"%02d:%02d", st.wHour, st.wMinute);
+        m_pTimeLabel->SetText(buf);
+    }
+
+    if (m_pDateLabel) {
+        auto tmpl = m_settings->dateLineTemplate();
+        if (tmpl.empty()) tmpl = L"%date%";
+        auto text = DateTimeFormatter::format(tmpl, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        m_pDateLabel->SetText(text.c_str());
+    }
+
+    if (m_pLunarLabel) {
+        auto tmpl = m_settings->lunarLineTemplate();
+        if (tmpl.empty()) tmpl = L"%lunar_date%";
+        auto text = DateTimeFormatter::format(tmpl, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        m_pLunarLabel->SetText(text.c_str());
+    }
+}
+
+void MainWindow::updateCalendarDisplay()
+{
+    if (m_pMonthYearLabel) {
+        wchar_t buf[32];
+        swprintf_s(buf, L"%d年%d月", m_selectedYear, m_selectedMonth);
+        m_pMonthYearLabel->SetText(buf);
+    }
+
+    // 更新日历控件
+    auto* pCal = static_cast<CalendarControl*>(m_PaintManager.FindControl(L"CalendarGrid"));
+    if (pCal) {
+        pCal->SetCurrentMonth(m_selectedYear, m_selectedMonth);
+        pCal->SetSelectedDate(m_selectedYear, m_selectedMonth, m_selectedDay);
+        pCal->onDateSelected = [this](int y, int m, int d) {
+            m_selectedYear = y;
+            m_selectedMonth = m;
+            m_selectedDay = d;
+            updateEventList();
+            updateNoteContent();
+            updateDateTimeDisplay();
+        };
+    }
+}
+
+void MainWindow::updateEventList()
+{
+    if (m_pEventDateLabel) {
+        wchar_t buf[64];
+        swprintf_s(buf, L"%d月%d日 事件", m_selectedMonth, m_selectedDay);
+        m_pEventDateLabel->SetText(buf);
+    }
+
+    if (m_pEventListContent) {
+        EventDao dao;
+        auto events = dao.getEventsByDate(m_selectedYear, m_selectedMonth, m_selectedDay);
+        std::wstring text;
+        for (const auto& e : events) {
+            if (!text.empty()) text += L"\n";
+            text += e.timeString() + L" " + e.title;
+        }
+        if (text.empty()) text = L"暂无事件";
+        m_pEventListContent->SetText(text.c_str());
+    }
+}
+
+void MainWindow::updateNoteContent()
+{
+    if (m_pNoteEdit) {
+        sqlite3* db = DatabaseManager::instance().getDatabase();
+        if (db) {
+            sqlite3_stmt* stmt = nullptr;
+            const char* sql = "SELECT content FROM notes WHERE year=? AND month=? AND day=?";
+            if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK) {
+                sqlite3_bind_int(stmt, 1, m_selectedYear);
+                sqlite3_bind_int(stmt, 2, m_selectedMonth);
+                sqlite3_bind_int(stmt, 3, m_selectedDay);
+                if (sqlite3_step(stmt) == SQLITE_ROW) {
+                    const wchar_t* content = reinterpret_cast<const wchar_t*>(sqlite3_column_text16(stmt, 0));
+                    if (content) {
+                        m_pNoteEdit->SetText(content);
+                    } else {
+                        m_pNoteEdit->SetText(L"");
+                    }
+                } else {
+                    m_pNoteEdit->SetText(L"");
+                }
+                sqlite3_finalize(stmt);
+            }
         }
     }
-    if (!screen) {
-        screen = QGuiApplication::primaryScreen();
-    }
-
-    QRect screenGeometry = screen->availableGeometry();
-
-    // 定位到右下角（托盘图标上方）
-    int x = screenGeometry.right() - width() + SHADOW_MARGIN;
-    int y = screenGeometry.bottom() - height() + SHADOW_MARGIN;
-
-    move(x, y);
-}
-
-void MainWindow::onAddEventRequested(const QDate &date)
-{
-    if (m_eventDialog) {
-        m_eventDialog->close();
-        m_eventDialog->deleteLater();
-    }
-
-    m_eventDialog = new EventDialog(this);
-    m_eventDialog->setEventDate(date);
-    connect(m_eventDialog, &EventDialog::eventSaved, this, &MainWindow::onEventSaved);
-
-    if (m_eventDialog->exec() == QDialog::Accepted) {
-        Event event;
-        event.title = m_eventDialog->title();
-        event.description = m_eventDialog->description();
-        event.date = m_eventDialog->date();
-        event.time = m_eventDialog->time();
-        event.reminderMinutes = m_eventDialog->reminderMinutes();
-        event.repeatRule = m_eventDialog->repeatRule();
-        event.colorTag = m_eventDialog->colorTag();
-
-        EventDao dao;
-        dao.insertEvent(event);
-        m_eventList->setDate(m_selectedDate);
-    }
-
-    m_eventDialog->deleteLater();
-    m_eventDialog = nullptr;
-}
-
-void MainWindow::onEditEventRequested(int eventId)
-{
-    if (m_eventDialog) {
-        m_eventDialog->close();
-        m_eventDialog->deleteLater();
-    }
-
-    EventDao dao;
-    Event event = dao.getEventById(eventId);
-    if (event.id < 0) return;
-
-    m_eventDialog = new EventDialog(this);
-    m_eventDialog->setEventData(event);
-    connect(m_eventDialog, &EventDialog::eventSaved, this, &MainWindow::onEventSaved);
-
-    if (m_eventDialog->exec() == QDialog::Accepted) {
-        event.title = m_eventDialog->title();
-        event.description = m_eventDialog->description();
-        event.date = m_eventDialog->date();
-        event.time = m_eventDialog->time();
-        event.reminderMinutes = m_eventDialog->reminderMinutes();
-        event.repeatRule = m_eventDialog->repeatRule();
-        event.colorTag = m_eventDialog->colorTag();
-
-        dao.updateEvent(event);
-        m_eventList->setDate(m_selectedDate);
-    }
-
-    m_eventDialog->deleteLater();
-    m_eventDialog = nullptr;
-}
-
-void MainWindow::onEventSaved()
-{
-    m_eventList->setDate(m_selectedDate);
 }

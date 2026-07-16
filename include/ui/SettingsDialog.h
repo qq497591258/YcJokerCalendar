@@ -27,6 +27,8 @@ protected:
 private:
     void loadSettings();
     void saveSettings();
+    void switchTab(int index);
+    void updateFormatPreview();
 
     SettingsManager* m_settings = nullptr;
 

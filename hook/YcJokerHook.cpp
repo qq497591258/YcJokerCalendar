@@ -97,7 +97,10 @@ static ULONG_PTR g_gdiplusToken = 0;
 static bool      g_gdiplusInitialized = false;
 
 static bool g_HooksInstalled = false;
-static HMODULE g_hModule = nullptr;  // DLL 模块句柄，WH_MOUSE_LL 需要
+static HMODULE g_hModule = nullptr;  // DLL 模块句柄
+
+// Win11 低级鼠标钩子（Win11 XAML 任务栏不传递标准窗口鼠标消息，需要 LL 钩子）
+static HHOOK g_hMouseLLHook = nullptr;
 
 // 调试日志：使用 OutputDebugString，可通过 DebugView 查看
 // 文件日志仅在 _DEBUG 模式下启用
@@ -139,7 +142,7 @@ static volatile bool g_pipeThreadRunning = false;
 
 // 防抖：上次触发点击事件的时间戳（毫秒）
 static volatile DWORD g_lastClickEventTick = 0;
-#define CLICK_DEBOUNCE_MS 300
+#define CLICK_DEBOUNCE_MS 150
 
 // 日历弹窗检测状态
 static volatile bool g_calendarPopupDetected = false;
@@ -249,7 +252,7 @@ static DWORD WINAPI SendPipeThreadProc(LPVOID lpParam) {
             }
         }
         
-        Sleep(50);  // 降低 CPU 占用
+        Sleep(200);  // 降低 CPU 占用（管道消息是即时的）
     }
     
     if (g_hPipe) { CloseHandle(g_hPipe); g_hPipe = nullptr; }
@@ -580,13 +583,23 @@ static void RefreshConfig() {
     // 如果共享内存尚未打开，尝试重新打开
     if (!g_pConfig) {
         bool ok = OpenSharedMemory();
-        if (!ok) return;
+        if (!ok) {
+            // App 已退出，共享内存不可用
+            // 自动禁用 Hook 和菜单标志，恢复 Windows 原生行为
+            if (g_CachedConfig.dwFlags & YCJOKER_FLAG_ENABLED) {
+                g_CachedConfig.dwFlags &= ~YCJOKER_FLAG_ENABLED;
+                DebugLog(L"[RefreshConfig] Shared mem unavailable, auto-disabling hook\n");
+            }
+            g_CachedConfig.bMenuActive = 0;
+            return;
+        }
     }
     if (g_pConfig->dwVersion != g_CachedVersion) {
         memcpy(&g_CachedConfig, g_pConfig, sizeof(YCJOKER_HOOK_CONFIG));
         g_CachedVersion = g_pConfig->dwVersion;
-        WCHAR dbg[512]; swprintf_s(dbg, L"[RefreshConfig] Config updated: ver=%lu flags=0x%X timeLine='%s' dateLine='%s'\n",
+        WCHAR dbg[512]; swprintf_s(dbg, L"[RefreshConfig] Config updated: ver=%lu flags=0x%X menuActive=%lu timeLine='%s' dateLine='%s'\n",
             g_CachedConfig.dwVersion, g_CachedConfig.dwFlags,
+            g_CachedConfig.bMenuActive,
             g_CachedConfig.szTimeLine, g_CachedConfig.szDateLine);
         DebugLog(dbg);
     }
@@ -713,13 +726,6 @@ static int WINAPI Hooked_GetTimeFormatEx(
     if (isRefreshIcon) {
         // 检测到 RefreshIcon 调用模式！
         g_refreshIconThreadId = currentTid;
-        // 仅前几次记录
-        static int detectCount = 0;
-        if (++detectCount <= 5) {
-            WCHAR dbg[64];
-            swprintf_s(dbg, L"[GetTimeFormatEx] RefreshIcon detected! tid=%lu\n", currentTid);
-            DebugLog(dbg);
-        }
     }
 
     // Win11: 检查 lpTime 是否是 GetLocalTime Hook 设置的 sentinel 值
@@ -743,13 +749,11 @@ static int WINAPI Hooked_GetTimeFormatEx(
     
     // 记录原始返回值（仅前几次）
     static int logCount = 0;
-    if (++logCount <= 10) {
+    if (++logCount <= 3) {
         WCHAR dbg[512];
-        swprintf_s(dbg, L"[GetTimeFormatEx] #%d tid=%lu cchTime=%d flags=0x%X lpFormat='%s' origRet=%d origStr='%s' isRefreshIcon=%d\n",
-            logCount, currentTid, cchTime, dwFlags,
-            lpFormat ? lpFormat : L"(null)", originalRet,
-            (cchTime > 0 && lpTimeStr && originalRet > 0) ? lpTimeStr : L"(null)",
-            isRefreshIcon);
+        swprintf_s(dbg, L"[GetTimeFormatEx] #%d tid=%lu flags=0x%X origRet=%d origStr='%s'\n",
+            logCount, currentTid, dwFlags, originalRet,
+            (cchTime > 0 && lpTimeStr && originalRet > 0) ? lpTimeStr : L"(null)");
         DebugLog(dbg);
     }
 
@@ -759,10 +763,9 @@ static int WINAPI Hooked_GetTimeFormatEx(
         if (!formatted.empty()) {
             // 记录替换结果（仅前几次）
             static int replaceCount = 0;
-            if (++replaceCount <= 5) {
+            if (++replaceCount <= 2) {
                 WCHAR dbg[512];
-                swprintf_s(dbg, L"[GetTimeFormatEx] REPLACE #%d: '%s' -> '%s'\n",
-                    replaceCount,
+                swprintf_s(dbg, L"[GetTimeFormatEx] REPLACE: '%s' -> '%s'\n",
                     (cchTime > 0 && lpTimeStr && originalRet > 0) ? lpTimeStr : L"(null)",
                     formatted.c_str());
                 DebugLog(dbg);
@@ -810,10 +813,10 @@ static int WINAPI Hooked_GetDateFormatEx(
     
     // 记录原始返回值（仅前几次）
     static int logCount = 0;
-    if (++logCount <= 10) {
+    if (++logCount <= 3) {
         WCHAR dbg[512];
-        swprintf_s(dbg, L"[GetDateFormatEx] #%d tid=%lu cchDate=%d flags=0x%X origRet=%d origStr='%s'\n",
-            logCount, currentTid, cchDate, dwFlags, originalRet,
+        swprintf_s(dbg, L"[GetDateFormatEx] #%d tid=%lu flags=0x%X origRet=%d origStr='%s'\n",
+            logCount, currentTid, dwFlags, originalRet,
             (cchDate > 0 && lpDateStr && originalRet > 0) ? lpDateStr : L"(null)");
         DebugLog(dbg);
     }
@@ -824,10 +827,9 @@ static int WINAPI Hooked_GetDateFormatEx(
         if (!formatted.empty()) {
             // 记录替换结果（仅前几次）
             static int replaceCount = 0;
-            if (++replaceCount <= 5) {
+            if (++replaceCount <= 2) {
                 WCHAR dbg[512];
-                swprintf_s(dbg, L"[GetDateFormatEx] REPLACE #%d: '%s' -> '%s'\n",
-                    replaceCount,
+                swprintf_s(dbg, L"[GetDateFormatEx] REPLACE: '%s' -> '%s'\n",
                     (cchDate > 0 && lpDateStr && originalRet > 0) ? lpDateStr : L"(null)",
                     formatted.c_str());
                 DebugLog(dbg);
@@ -856,11 +858,8 @@ static void WINAPI Hooked_GetLocalTime(_Out_ LPSYSTEMTIME lpSystemTime) {
         g_refreshIconNeedToAdjustTimer = false;
         // 仅前几次记录
         static int adjustCount = 0;
-        if (++adjustCount <= 5) {
-            WCHAR dbg[128];
-            swprintf_s(dbg, L"[GetLocalTime] Adjusting wSecond from %u to 59 (RefreshIcon tid=%lu)\n",
-                lpSystemTime->wSecond, currentTid);
-            DebugLog(dbg);
+        if (++adjustCount <= 1) {
+            DebugLog(L"[GetLocalTime] Adjusting wSecond to 59 for RefreshIcon\n");
         }
         memset(lpSystemTime, 0, sizeof(*lpSystemTime));
         lpSystemTime->wSecond = 59;
@@ -917,79 +916,67 @@ static int WINAPI Hooked_GetCalendarInfoEx(
 }
 
 // ============================================================
-// 鼠标点击检测 - 检测任务栏时钟区域的点击
+// 鼠标点击检测 - 子类化时钟窗口（参考YcJokerCalendar架构）
 //
-// Windows 11 23H2 使用 XAML 渲染任务栏时钟，没有 TrayClockWClass 窗口。
-// 时钟区域位于 TrayNotifyWnd 的右侧。
+// 核心思路：子类化 TrayClockWClass (Win10) 或 TrayNotifyWnd (Win11)，
+// 在窗口过程内部直接处理 WM_LBUTTONDOWN/WM_RBUTTONDOWN。
+// 这是同步的进程内检测，零跨进程开销，响应最快。
 //
-// 检测策略（按优先级）：
-// 1. WH_MOUSE_LL 低级鼠标钩子 - 全局鼠标事件（GVINPUT 注入模式下可能工作）
-// 2. WH_GETMESSAGE 钩子 - 在 explorer.exe 内部拦截 TrayNotifyWnd 线程的鼠标消息
-// 3. WH_CALLWNDPROC 钩子 - 拦截 SendMessage 发送的鼠标消息
-// 4. Raw Input API - 通过 WM_INPUT 消息捕获原始输入
-// 5. SetWinEventHook - 监控可访问性事件
-//
-// 注意：向日葵远程控制的 GVINPUT 虚拟驱动可能绕过部分标准输入管道
-// 不同模式下行为不同：注入模式(SendInput)可被LL钩子捕获，驱动层模式则不行
+// 不使用 WH_MOUSE_LL / WH_GETMESSAGE / WH_CALLWNDPROC / SetWinEventHook /
+// Raw Input / GetAsyncKeyState 轮询，这些方案要么有全局性能影响，
+// 要么是异步跨进程的，延迟高。
 // ============================================================
 
-static HHOOK g_hGetMsgHook = nullptr;
-static HHOOK g_hCallWndProcHook = nullptr;
-static HHOOK g_hGetMsgHook2 = nullptr;   // Shell_TrayWnd 线程
-static HHOOK g_hCallWndProcHook2 = nullptr; // Shell_TrayWnd 线程
-static HWINEVENTHOOK g_hWinEventHook = nullptr;
-static HHOOK g_hMouseLLHook = nullptr;   // WH_MOUSE_LL 低级鼠标钩子
+// 缓存的窗口句柄（避免每次 FindWindow）
+static HWND g_hCachedTaskbar = nullptr;
+static HWND g_hCachedTrayNotify = nullptr;
+static HWND g_hCachedClock = nullptr;  // Win10: TrayClockWClass
 
-// WinEventProc 前向声明（定义在 IsPointInClockArea 之后）
-static void CALLBACK WinEventProc(
-    HWINEVENTHOOK hWinEventHook, DWORD event,
-    HWND hwnd, LONG idObject, LONG idChild,
-    DWORD dwEventThread, DWORD dwmsEventTime);
+// 子类化相关（g_OriginalClockProc 是新增的，g_OriginalTrayNotifyProc 已在前面声明）
+static WNDPROC g_OriginalClockProc = nullptr;   // TrayClockWClass 原始窗口过程
+static WNDPROC g_OriginalContentBridgeProc = nullptr; // Win11 DesktopWindowContentBridge 原始窗口过程
+static HWND g_hCachedContentBridge = nullptr;   // Win11 ContentBridge 窗口句柄
+static bool g_bClockSubclassed2 = false;
+static bool g_bTrayNotifySubclassed = false;
+static bool g_bContentBridgeSubclassed = false;
 
-// 获取时钟区域的屏幕坐标
-// Windows 11: 时钟在 TrayNotifyWnd 右侧（最右边 200px）
-// Windows 10: 时钟是 TrayClockWClass 窗口
+// 获取时钟区域的屏幕坐标（使用缓存的窗口句柄）
 static bool GetClockAreaRect(RECT *pRect) {
     if (!pRect) return false;
 
-    HWND hTaskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
-    if (!hTaskbar) {
-        DebugLog(L"[GetClockAreaRect] Shell_TrayWnd not found!\n");
-        return false;
+    // 使用缓存的句柄，失效时重新查找
+    if (!g_hCachedTaskbar || !IsWindow(g_hCachedTaskbar)) {
+        g_hCachedTaskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+        g_hCachedTrayNotify = nullptr;
+        g_hCachedClock = nullptr;
     }
+    if (!g_hCachedTaskbar) return false;
 
     // 先尝试 Windows 10 的 TrayClockWClass
-    HWND hTrayNotify = FindWindowExW(hTaskbar, nullptr, L"TrayNotifyWnd", nullptr);
-    if (hTrayNotify) {
-        HWND hClock = FindWindowExW(hTrayNotify, nullptr, L"TrayClockWClass", nullptr);
-        if (hClock) {
-            DebugLog(L"[GetClockAreaRect] Using TrayClockWClass (Win10)\n");
-            return GetWindowRect(hClock, pRect) != 0;
+    if (!g_hCachedTrayNotify || !IsWindow(g_hCachedTrayNotify)) {
+        g_hCachedTrayNotify = FindWindowExW(g_hCachedTaskbar, nullptr, L"TrayNotifyWnd", nullptr);
+        g_hCachedClock = nullptr;
+    }
+    if (g_hCachedTrayNotify) {
+        if (!g_hCachedClock || !IsWindow(g_hCachedClock)) {
+            g_hCachedClock = FindWindowExW(g_hCachedTrayNotify, nullptr, L"TrayClockWClass", nullptr);
+        }
+        if (g_hCachedClock) {
+            return GetWindowRect(g_hCachedClock, pRect) != 0;
         }
 
         // Windows 11: 时钟在 TrayNotifyWnd 右侧
         RECT trayRect;
-        if (GetWindowRect(hTrayNotify, &trayRect)) {
+        if (GetWindowRect(g_hCachedTrayNotify, &trayRect)) {
             pRect->left = trayRect.right - YCJOKER_CLOCK_AREA_WIDTH;
             if (pRect->left < trayRect.left) pRect->left = trayRect.left;
             pRect->top = trayRect.top;
             pRect->right = trayRect.right;
             pRect->bottom = trayRect.bottom;
-
-            static bool loggedOnce = false;
-            if (!loggedOnce) {
-                WCHAR dbg[256];
-                swprintf_s(dbg, L"[GetClockAreaRect] Win11 TrayNotify=(%d,%d,%d,%d) ClockArea=(%d,%d,%d,%d)\n",
-                    trayRect.left, trayRect.top, trayRect.right, trayRect.bottom,
-                    pRect->left, pRect->top, pRect->right, pRect->bottom);
-                DebugLog(dbg);
-                loggedOnce = true;
-            }
             return true;
         }
     }
 
-    DebugLog(L"[GetClockAreaRect] TrayNotifyWnd not found!\n");
     return false;
 }
 
@@ -1027,11 +1014,24 @@ static BOOL CALLBACK FindShellExperienceWndProc(HWND hwnd, LPARAM lParam) {
         DWORD nameSize = MAX_PATH;
         if (QueryFullProcessImageNameW(hProcess, 0, processName, &nameSize)) {
             if (wcsstr(processName, L"ShellExperienceHost.exe") != nullptr) {
-                pData->hwndFound = hwnd;
-                GetWindowRect(hwnd, &pData->rect);
-                pData->isVisible = (IsWindowVisible(hwnd) != 0);
+                RECT rect;
+                GetWindowRect(hwnd, &rect);
+                bool visible = (IsWindowVisible(hwnd) != 0);
+                int width = rect.right - rect.left;
+                int height = rect.bottom - rect.top;
+                
+                // 选择最大的可见窗口（而不是第一个）
+                if (visible && width > 100 && height > 100) {
+                    int curArea = (pData->rect.right - pData->rect.left) * (pData->rect.bottom - pData->rect.top);
+                    int newArea = width * height;
+                    if (newArea > curArea) {
+                        pData->hwndFound = hwnd;
+                        pData->rect = rect;
+                        pData->isVisible = visible;
+                    }
+                }
                 CloseHandle(hProcess);
-                return FALSE;  // 找到了，停止枚举
+                return TRUE;  // 继续枚举，找最大的窗口
             }
         }
         CloseHandle(hProcess);
@@ -1054,61 +1054,77 @@ static bool IsCalendarPopupVisible() {
     int height = data.rect.bottom - data.rect.top;
     
     // 日历/通知面板特征：
-    // - 窗口可见
-    // - 宽度 > 100，高度 > 100（合理的面板大小）
+    // - 窗口可见（FindShellExperienceWndProc 已过滤）
+    // - 宽度 > 100，高度 > 100（FindShellExperienceWndProc 已过滤）
     // - 位于屏幕右半部分
-    if (data.isVisible && width > 100 && height > 100) {
-        int screenW = GetSystemMetrics(SM_CXSCREEN);
-        if (data.rect.left > screenW / 2) {
-            return true;
-        }
+    int screenW = GetSystemMetrics(SM_CXSCREEN);
+    if (data.rect.left > screenW / 2) {
+        return true;
     }
     
     return false;
 }
 
-// 定时器回调 - 检查日历弹窗
-// 简化逻辑：检测到弹窗 → 关闭 → 通知 App → 等弹窗消失后重置
-static VOID CALLBACK CalendarCheckTimerProc(HWND hwnd, UINT uMsg, UINT_PTR idEvent, DWORD dwTime) {
-    bool isVisible = IsCalendarPopupVisible();
-    
-    // 诊断：每 100 次检查记录一次状态（约 20 秒）
-    static volatile LONG checkCount = 0;
-    LONG count = InterlockedIncrement(&checkCount);
-    if (count % 100 == 1) {
-        FindShellExpData diagData = {};
-        EnumWindows(FindShellExperienceWndProc, (LPARAM)&diagData);
-        if (diagData.hwndFound) {
-            int w = diagData.rect.right - diagData.rect.left;
-            int h = diagData.rect.bottom - diagData.rect.top;
-            int screenW = GetSystemMetrics(SM_CXSCREEN);
-            WCHAR dbg[512];
-            swprintf_s(dbg, L"[CalendarCheck] #%ld ShellExp=%p pos=(%d,%d) size=%dx%d vis=%d screenW=%d rightHalf=%d popup=%d detected=%d\n",
-                count, diagData.hwndFound, diagData.rect.left, diagData.rect.top, w, h, 
-                (int)diagData.isVisible, screenW, (diagData.rect.left > screenW/2),
-                isVisible, (bool)g_calendarPopupDetected);
-            DebugLog(dbg);
+// GetAsyncKeyState 轮询回调 - 检测鼠标点击
+// 在 Win11 上，子类化和 WH_MOUSE_LL 都无法接收鼠标消息
+// GetAsyncKeyState 在 explorer.exe 中可以正常工作
+static bool g_lastLButton = false;
+static bool g_lastRButton = false;
+
+static VOID CALLBACK MousePollTimerProc(HWND hwnd, UINT uMsg, UINT_PTR idEvent, DWORD dwTime) {
+    // 切换到输入桌面（Win11 需要，否则 GetAsyncKeyState 返回 ACCESS_DENIED）
+    HDESK hInputDesk = OpenInputDesktop(0, FALSE, GENERIC_READ | DESKTOP_HOOKCONTROL);
+    if (hInputDesk) {
+        SetThreadDesktop(hInputDesk);
+        CloseDesktop(hInputDesk);
+    }
+
+    RefreshConfig();
+    if (!IsHookEnabled() || g_CachedConfig.bMenuActive) {
+        g_lastLButton = false;
+        g_lastRButton = false;
+        return;
+    }
+
+    // 检测左键按下（上升沿）
+    bool lDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    if (lDown && !g_lastLButton) {
+        POINT pt;
+        GetCursorPos(&pt);
+        bool inClock = IsPointInClockArea(pt.x, pt.y);
+        if (inClock) {
+            NotifyClockClick(YCJOKER_MSG_LEFT_CLICK, pt);
         }
     }
+    g_lastLButton = lDown;
+
+    // 检测右键按下（上升沿）
+    bool rDown = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+    if (rDown && !g_lastRButton) {
+        POINT pt;
+        GetCursorPos(&pt);
+        bool inClock = IsPointInClockArea(pt.x, pt.y);
+        if (inClock) {
+            DebugLog(L"[MousePoll] Right click in clock area\n");
+            NotifyClockClick(YCJOKER_MSG_RIGHT_CLICK, pt);
+        }
+    }
+    g_lastRButton = rDown;
+}
+
+// 定时器回调 - 检查日历弹窗（简化版，去掉诊断日志）
+static VOID CALLBACK CalendarCheckTimerProc(HWND hwnd, UINT uMsg, UINT_PTR idEvent, DWORD dwTime) {
+    RefreshConfig();
+    if (!IsHookEnabled()) {
+        g_calendarPopupDetected = false;
+        return;
+    }
+
+    bool isVisible = IsCalendarPopupVisible();
     
     if (isVisible && !g_calendarPopupDetected) {
-        // 首次检测到日历弹窗
-        WCHAR dbg[256];
-        swprintf_s(dbg, L"[CalendarCheck] Calendar popup appeared! tick=%lu\n", GetTickCount());
-        DebugLog(dbg);
+        DebugLog(L"[CalendarCheck] Calendar popup appeared\n");
         g_calendarPopupDetected = true;
-        
-        // 关闭 Windows 日历弹窗
-        FindShellExpData closeData = {};
-        EnumWindows(FindShellExperienceWndProc, (LPARAM)&closeData);
-        if (closeData.hwndFound) {
-            g_hLastCalendarPopup = closeData.hwndFound;
-            PostMessageW(closeData.hwndFound, WM_CLOSE, 0, 0);
-            PostMessageW(closeData.hwndFound, WM_SYSCOMMAND, SC_CLOSE, 0);
-            ShowWindow(closeData.hwndFound, SW_HIDE);
-        }
-        keybd_event(VK_ESCAPE, 0, 0, 0);
-        keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, 0);
         
         // 通知 App（通过管道 + 事件 + 信号量）
         NotifyClockClick(YCJOKER_MSG_CALENDAR_POPUP);
@@ -1121,157 +1137,105 @@ static VOID CALLBACK CalendarCheckTimerProc(HWND hwnd, UINT uMsg, UINT_PTR idEve
     }
 }
 
-// SetWinEventHook 回调 - 监控可访问性事件
-// Windows 11 XAML 时钟不使用标准鼠标消息，但可能触发可访问性事件
-static void CALLBACK WinEventProc(
-    HWINEVENTHOOK hWinEventHook, DWORD event,
-    HWND hwnd, LONG idObject, LONG idChild,
-    DWORD dwEventThread, DWORD dwmsEventTime)
-{
-    // 诊断：记录与时钟点击相关的事件
-    static volatile LONG eventCount = 0;
-    LONG count = InterlockedIncrement(&eventCount);
-    {
-        wchar_t className[256] = {};
-        if (hwnd) GetClassNameW(hwnd, className, 256);
-        bool isRelevant = (wcsstr(className, L"Xaml") != nullptr ||
-                          wcsstr(className, L"#32768") != nullptr ||
-                          wcsstr(className, L"ContextMenu") != nullptr ||
-                          wcsstr(className, L"ShellExperience") != nullptr ||
-                          wcsstr(className, L"CoreWindow") != nullptr ||
-                          wcsstr(className, L"Popup") != nullptr);
-        if (isRelevant || count <= 50) {
-            WCHAR dbg[512];
-            swprintf_s(dbg, L"[WinEvent] #%ld event=0x%04X hwnd=%p idObj=%ld idChild=%ld class='%ls' tick=%lu\n",
-                count, event, hwnd, idObject, idChild, className, dwmsEventTime);
-            DebugLog(dbg);
+// ============================================================
+// 子类化窗口过程 - 直接在时钟窗口内检测点击（参考YcJokerCalendar）
+// ============================================================
+
+// 子类化后的 TrayClockWClass 窗口过程 (Win10)
+static LRESULT CALLBACK SubclassedClockProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+    if (uMsg == WM_LBUTTONDOWN || uMsg == WM_RBUTTONDOWN) {
+        RefreshConfig();
+        if (IsHookEnabled() && !g_CachedConfig.bMenuActive) {
+            POINT pt;
+            pt.x = GET_X_LPARAM(lParam);
+            pt.y = GET_Y_LPARAM(lParam);
+            ClientToScreen(hwnd, &pt);
+
+            if (uMsg == WM_LBUTTONDOWN) {
+                DebugLog(L"[ClockProc] Left click detected\n");
+                NotifyClockClick(YCJOKER_MSG_LEFT_CLICK, pt);
+            } else {
+                DebugLog(L"[ClockProc] Right click detected\n");
+                NotifyClockClick(YCJOKER_MSG_RIGHT_CLICK, pt);
+            }
+            // 不吞消息，让 Windows 正常处理（YcJokerCalendar也是不吞的）
+            // App 端会负责关闭 Windows 日历弹窗并显示自己的窗口
         }
     }
-
-    // 日历弹窗检测始终工作（不受 IsHookEnabled 影响）
-    // 因为即使 Hook 禁用，用户点击时钟后仍需要显示我们的日历
-
-    // 检测日历弹窗：SHOW、CREATE、UNCLOAKED 事件
-    if ((event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_CREATE || event == 0x8018) && hwnd) {
-        wchar_t calClassName[256] = {};
-        GetClassNameW(hwnd, calClassName, 256);
-        
-        // Xaml_WindowedPopupClass 是日历弹窗特有的类名
-        if (wcsstr(calClassName, L"Xaml_WindowedPopupClass") != nullptr) {
-            WCHAR dbg[256];
-            swprintf_s(dbg, L"[WinEvent] Calendar popup detected! class='%ls' tick=%lu detected=%d\n",
-                calClassName, dwmsEventTime, (bool)g_calendarPopupDetected);
-            DebugLog(dbg);
-            
-            if (!g_calendarPopupDetected) {
-                g_calendarPopupDetected = true;
-                g_hLastCalendarPopup = hwnd;
-                
-                // 关闭日历弹窗
-                PostMessageW(hwnd, WM_CLOSE, 0, 0);
-                PostMessageW(hwnd, WM_SYSCOMMAND, SC_CLOSE, 0);
-                keybd_event(VK_ESCAPE, 0, 0, 0);
-                keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, 0);
-                
-                // 通知 App
-                NotifyClockClick(YCJOKER_MSG_CALENDAR_POPUP);
-            }
-        }
-        // Windows.UI.Core.CoreWindow 的 SHOW/CREATE/UNCLOAKED 事件也可能是日历弹窗
-        else if (wcsstr(calClassName, L"Windows.UI.Core.CoreWindow") != nullptr) {
-            DWORD procId = 0;
-            GetWindowThreadProcessId(hwnd, &procId);
-            
-            // 诊断：记录所有 CoreWindow 事件
-            {
-                RECT rc;
-                GetWindowRect(hwnd, &rc);
-                int w = rc.right - rc.left;
-                int h = rc.bottom - rc.top;
-                bool isVisible = (IsWindowVisible(hwnd) != 0);
-                WCHAR dbg[256];
-                swprintf_s(dbg, L"[WinEvent] CoreWindow event=0x%04X pid=%lu size=%dx%d vis=%d\n",
-                    event, procId, w, h, isVisible);
-                DebugLog(dbg);
-            }
-            
-            HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, procId);
-            if (hProc) {
-                wchar_t procName[MAX_PATH] = {};
-                DWORD nameSize = MAX_PATH;
-                if (QueryFullProcessImageNameW(hProc, 0, procName, &nameSize)) {
-                    if (wcsstr(procName, L"ShellExperienceHost.exe") != nullptr) {
-                        RECT rc;
-                        GetWindowRect(hwnd, &rc);
-                        int w = rc.right - rc.left;
-                        int h = rc.bottom - rc.top;
-                        bool isVisible = (IsWindowVisible(hwnd) != 0);
-                        // Windows 11 23H2: 日历+通知面板高度约 1032px，不再用高度区分
-                        bool isCalendarSize = (w > 100 && h > 100);
-                        
-                        WCHAR dbg[256];
-                        swprintf_s(dbg, L"[WinEvent] ShellExperienceHost CoreWindow event=0x%04X! size=%dx%d vis=%d isCalendar=%d detected=%d\n", 
-                            event, w, h, isVisible, isCalendarSize, (bool)g_calendarPopupDetected);
-                        DebugLog(dbg);
-                        
-                        // 日历/通知面板特征：可见 + 合适大小 + 在屏幕右半部分
-                        if (isVisible && isCalendarSize && !g_calendarPopupDetected) {
-                            int screenW = GetSystemMetrics(SM_CXSCREEN);
-                            if (rc.left > screenW / 2) {
-                                g_calendarPopupDetected = true;
-                                g_hLastCalendarPopup = hwnd;
-                                
-                                // 关闭日历弹窗
-                                PostMessageW(hwnd, WM_CLOSE, 0, 0);
-                                PostMessageW(hwnd, WM_SYSCOMMAND, SC_CLOSE, 0);
-                                keybd_event(VK_ESCAPE, 0, 0, 0);
-                                keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, 0);
-                                
-                                // 通知 App
-                                NotifyClockClick(YCJOKER_MSG_CALENDAR_POPUP);
-                            }
-                        }
-                    }
-                }
-                CloseHandle(hProc);
-            }
-        }
-    }
-
-    if (!IsHookEnabled()) return;
-
-    // 以下逻辑受 IsHookEnabled 控制
+    return CallWindowProcW(g_OriginalClockProc, hwnd, uMsg, wParam, lParam);
 }
 
-// WH_MOUSE_LL 低级鼠标钩子回调 - 全局鼠标事件
-// 即使向日葵 GVINPUT 绕过了标准消息管道，WH_MOUSE_LL 仍可能捕获到输入
+// 子类化后的 TrayNotifyWnd / ContentBridge 窗口过程
+// Win10: TrayNotifyWnd 接收鼠标消息
+// Win11: DesktopWindowContentBridge 不传递标准鼠标消息（用 WH_MOUSE_LL 替代）
+static LRESULT CALLBACK SubclassedTrayNotifyProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+    // 诊断：记录前几次收到的消息
+    static volatile LONG msgCount = 0;
+    LONG count = InterlockedIncrement(&msgCount);
+    if (count <= 20) {
+        WCHAR dbg[128];
+        swprintf_s(dbg, L"[TrayNotifyProc] msg #%ld hwnd=%p uMsg=0x%X\n", count, hwnd, uMsg);
+        DebugLog(dbg);
+    }
+    if (uMsg == WM_LBUTTONDOWN || uMsg == WM_RBUTTONDOWN ||
+        uMsg == WM_NCLBUTTONDOWN || uMsg == WM_NCRBUTTONDOWN) {
+        RefreshConfig();
+        if (IsHookEnabled() && !g_CachedConfig.bMenuActive) {
+            POINT pt;
+            if (uMsg == WM_NCLBUTTONDOWN || uMsg == WM_NCRBUTTONDOWN) {
+                pt.x = GET_X_LPARAM(lParam);
+                pt.y = GET_Y_LPARAM(lParam);
+            } else {
+                pt.x = GET_X_LPARAM(lParam);
+                pt.y = GET_Y_LPARAM(lParam);
+                ClientToScreen(hwnd, &pt);
+            }
+
+            bool inClock = IsPointInClockArea(pt.x, pt.y);
+            if (inClock) {
+                if (uMsg == WM_LBUTTONDOWN || uMsg == WM_NCLBUTTONDOWN) {
+                    DebugLog(L"[TrayNotifyProc] Left click in clock area\n");
+                    NotifyClockClick(YCJOKER_MSG_LEFT_CLICK, pt);
+                } else {
+                    DebugLog(L"[TrayNotifyProc] Right click in clock area\n");
+                    NotifyClockClick(YCJOKER_MSG_RIGHT_CLICK, pt);
+                }
+            }
+        }
+    }
+    // 根据 hwnd 选择正确的原始窗口过程
+    WNDPROC origProc = (hwnd == g_hCachedContentBridge) ? g_OriginalContentBridgeProc : g_OriginalTrayNotifyProc;
+    return CallWindowProcW(origProc, hwnd, uMsg, wParam, lParam);
+}
+
+// Win11 低级鼠标钩子回调
+// Win11 XAML 任务栏不传递标准窗口鼠标消息，需要 WH_MOUSE_LL 检测点击
+// 性能影响极小：只在鼠标按下时检查坐标是否在时钟区域
 static LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
     if (nCode == HC_ACTION) {
-        MSLLHOOKSTRUCT *pLL = (MSLLHOOKSTRUCT *)lParam;
-        
-        // 只处理点击事件
-        if (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN ||
-            wParam == WM_LBUTTONUP || wParam == WM_RBUTTONUP) {
-            
-            bool inClock = IsPointInClockArea(pLL->pt.x, pLL->pt.y);
-            
-            // 诊断：记录前 50 次点击
-            static volatile LONG llClickCount = 0;
-            LONG count = InterlockedIncrement(&llClickCount);
-            if (count <= 50 || inClock) {
+        if (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN) {
+            MSLLHOOKSTRUCT* pMouse = (MSLLHOOKSTRUCT*)lParam;
+            bool inClock = IsPointInClockArea(pMouse->pt.x, pMouse->pt.y);
+            // 调试：记录所有鼠标按下事件
+            static volatile LONG llMsgCount = 0;
+            LONG count = InterlockedIncrement(&llMsgCount);
+            if (count <= 30 || inClock) {
                 WCHAR dbg[256];
-                swprintf_s(dbg, L"[MouseLL] #%ld msg=0x%04X at (%d,%d) inClock=%d flags=0x%X\n",
-                    count, (UINT)wParam, pLL->pt.x, pLL->pt.y, inClock, pLL->flags);
+                swprintf_s(dbg, L"[LLMouse] #%ld %s at (%d,%d) inClock=%d\n",
+                    count, wParam == WM_LBUTTONDOWN ? L"LEFT" : L"RIGHT",
+                    pMouse->pt.x, pMouse->pt.y, (int)inClock);
                 DebugLog(dbg);
             }
-            
             if (inClock) {
-                if (wParam == WM_LBUTTONDOWN || wParam == WM_LBUTTONUP) {
-                    DebugLog(L"[MouseLL] -> Left click in clock area!\n");
-                    NotifyClockClick(YCJOKER_MSG_LEFT_CLICK, pLL->pt);
-                } else if (wParam == WM_RBUTTONDOWN || wParam == WM_RBUTTONUP) {
-                    DebugLog(L"[MouseLL] -> Right click in clock area!\n");
-                    NotifyClockClick(YCJOKER_MSG_RIGHT_CLICK, pLL->pt);
+                RefreshConfig();
+                if (IsHookEnabled() && !g_CachedConfig.bMenuActive) {
+                    if (wParam == WM_LBUTTONDOWN) {
+                        DebugLog(L"[LLMouse] -> Notifying LEFT_CLICK\n");
+                        NotifyClockClick(YCJOKER_MSG_LEFT_CLICK, pMouse->pt);
+                    } else {
+                        DebugLog(L"[LLMouse] -> Notifying RIGHT_CLICK\n");
+                        NotifyClockClick(YCJOKER_MSG_RIGHT_CLICK, pMouse->pt);
+                    }
                 }
             }
         }
@@ -1279,228 +1243,68 @@ static LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lPara
     return CallNextHookEx(g_hMouseLLHook, nCode, wParam, lParam);
 }
 
-// 处理检测到的鼠标点击
-static void HandleMouseClick(UINT message, POINT pt) {
-    bool inClock = IsPointInClockArea(pt.x, pt.y);
-    bool enabled = IsHookEnabled();
-
-    WCHAR dbg[256];
-    swprintf_s(dbg, L"[MouseClick] msg=0x%04X at (%d,%d) inClock=%d enabled=%d\n",
-        message, pt.x, pt.y, inClock, enabled);
-    DebugLog(dbg);
-
-    if (inClock && enabled) {
-        if (message == WM_LBUTTONUP || message == WM_LBUTTONDOWN) {
-            DebugLog(L"[MouseClick] -> Left click in clock area!\n");
-            NotifyClockClick(YCJOKER_MSG_LEFT_CLICK, pt);
-        } else if (message == WM_RBUTTONUP || message == WM_RBUTTONDOWN) {
-            DebugLog(L"[MouseClick] -> Right click in clock area!\n");
-            NotifyClockClick(YCJOKER_MSG_RIGHT_CLICK, pt);
-        }
-    }
-}
-
-// WH_GETMESSAGE 钩子回调 - 拦截 TrayNotifyWnd 线程的鼠标消息
-// 由于 DLL 已注入 explorer.exe，此钩子在同一进程内执行
-static LRESULT CALLBACK GetMsgProc(int nCode, WPARAM wParam, LPARAM lParam) {
-    if (nCode == HC_ACTION && wParam == PM_REMOVE) {
-        MSG *pMsg = (MSG *)lParam;
-
-        // 诊断：记录所有消息（前 500 条），特别关注鼠标和指针消息
-        static volatile LONG msgCount = 0;
-        LONG count = InterlockedIncrement(&msgCount);
-        if (count <= 500) {
-            // 只记录鼠标/指针相关消息，或者前 20 条任意消息
-            bool isMouseMsg = (pMsg->message >= WM_MOUSEFIRST && pMsg->message <= WM_MOUSELAST);
-            bool isPointerMsg = (pMsg->message >= 0x0241 && pMsg->message <= 0x0265);
-            bool isTouchMsg = (pMsg->message >= 0x0240 && pMsg->message <= 0x0249);
-            if (isMouseMsg || isPointerMsg || isTouchMsg || count <= 20) {
-                WCHAR dbg[256];
-                swprintf_s(dbg, L"[GetMsgProc] #%ld msg=0x%04X hwnd=%p pt=(%d,%d)\n",
-                    count, pMsg->message, pMsg->hwnd, pMsg->pt.x, pMsg->pt.y);
-                DebugLog(dbg);
-            }
-        }
-
-        if (IsHookEnabled()) {
-            // 检测鼠标点击消息
-            if (pMsg->message == WM_LBUTTONUP || pMsg->message == WM_RBUTTONUP ||
-                pMsg->message == WM_LBUTTONDOWN || pMsg->message == WM_RBUTTONDOWN) {
-                // pMsg->pt 是屏幕坐标
-                HandleMouseClick(pMsg->message, pMsg->pt);
-            }
-            // WM_POINTER 消息范围（触摸/笔输入）
-            else if (pMsg->message >= 0x0241 && pMsg->message <= 0x0265) {
-                WCHAR dbg[256];
-                swprintf_s(dbg, L"[GetMsgProc] Pointer msg=0x%04X hwnd=%p\n",
-                    pMsg->message, pMsg->hwnd);
-                DebugLog(dbg);
-            }
-        }
-    }
-    return CallNextHookEx(g_hGetMsgHook, nCode, wParam, lParam);
-}
-
-// WH_CALLWNDPROC 钩子回调 - 拦截 SendMessage 发送的消息
-static LRESULT CALLBACK CallWndProcProc(int nCode, WPARAM wParam, LPARAM lParam) {
-    if (nCode == HC_ACTION) {
-        CWPSTRUCT *pCWP = (CWPSTRUCT *)lParam;
-
-        // 诊断：记录所有消息（前 500 条），特别关注鼠标和指针消息
-        static volatile LONG msgCount = 0;
-        LONG count = InterlockedIncrement(&msgCount);
-        if (count <= 500) {
-            bool isMouseMsg = (pCWP->message >= WM_MOUSEFIRST && pCWP->message <= WM_MOUSELAST);
-            bool isPointerMsg = (pCWP->message >= 0x0241 && pCWP->message <= 0x0265);
-            bool isTouchMsg = (pCWP->message >= 0x0240 && pCWP->message <= 0x0249);
-            if (isMouseMsg || isPointerMsg || isTouchMsg || count <= 20) {
-                WCHAR dbg[256];
-                swprintf_s(dbg, L"[CallWndProc] #%ld msg=0x%04X hwnd=%p\n",
-                    count, pCWP->message, pCWP->hwnd);
-                DebugLog(dbg);
-            }
-        }
-
-        if (IsHookEnabled()) {
-            // 检测鼠标点击消息
-            if (pCWP->message == WM_LBUTTONUP || pCWP->message == WM_RBUTTONUP ||
-                pCWP->message == WM_LBUTTONDOWN || pCWP->message == WM_RBUTTONDOWN) {
-                POINT pt;
-                pt.x = GET_X_LPARAM(pCWP->lParam);
-                pt.y = GET_Y_LPARAM(pCWP->lParam);
-                // ClientToScreen 转换为屏幕坐标
-                ClientToScreen(pCWP->hwnd, &pt);
-                HandleMouseClick(pCWP->message, pt);
-            }
-            // WM_POINTER 消息（Windows 8+ 触摸/笔输入）
-            // WM_POINTERDOWN = 0x0246, WM_POINTERUP = 0x0247
-            else if (pCWP->message == 0x0246 || pCWP->message == 0x0247) {
-                // 获取指针位置
-                POINT pt;
-                if (GetCursorPos(&pt)) {
-                    HandleMouseClick(pCWP->message, pt);
-                }
-            }
-        }
-    }
-    return CallNextHookEx(g_hCallWndProcHook, nCode, wParam, lParam);
-}
-
+// 安装子类化钩子
 static bool InstallMouseHook() {
-    if (g_hGetMsgHook) return true;  // 已安装
+    if (g_bClockSubclassed2) return true;
 
-    // 找到 TrayNotifyWnd 的线程 ID
+    // 查找任务栏窗口
     HWND hTaskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
     if (!hTaskbar) {
-        DebugLog(L"[InstallMouseHook] Shell_TrayWnd not found!\n");
+        DebugLog(L"[InstallMouseHook] Shell_TrayWnd not found\n");
         return false;
     }
+    g_hCachedTaskbar = hTaskbar;
 
     HWND hTrayNotify = FindWindowExW(hTaskbar, nullptr, L"TrayNotifyWnd", nullptr);
     if (!hTrayNotify) {
-        DebugLog(L"[InstallMouseHook] TrayNotifyWnd not found!\n");
+        DebugLog(L"[InstallMouseHook] TrayNotifyWnd not found\n");
         return false;
     }
+    g_hCachedTrayNotify = hTrayNotify;
 
-    DWORD dwTrayNotifyThreadId = GetWindowThreadProcessId(hTrayNotify, nullptr);
-    WCHAR dbg[256];
-    swprintf_s(dbg, L"[InstallMouseHook] TrayNotifyWnd=%p threadId=%lu\n",
-        hTrayNotify, dwTrayNotifyThreadId);
-    DebugLog(dbg);
-
-    // 安装 WH_GETMESSAGE 钩子 - 拦截 PostMessage 发送的消息
-    g_hGetMsgHook = SetWindowsHookExW(WH_GETMESSAGE, GetMsgProc,
-        nullptr, dwTrayNotifyThreadId);
-    if (!g_hGetMsgHook) {
-        swprintf_s(dbg, L"[InstallMouseHook] WH_GETMESSAGE FAILED: %d\n", GetLastError());
-        DebugLog(dbg);
-    } else {
-        DebugLog(L"[InstallMouseHook] WH_GETMESSAGE installed OK\n");
-    }
-
-    // 安装 WH_CALLWNDPROC 钩子 - 拦截 SendMessage 发送的消息
-    g_hCallWndProcHook = SetWindowsHookExW(WH_CALLWNDPROC, CallWndProcProc,
-        nullptr, dwTrayNotifyThreadId);
-    if (!g_hCallWndProcHook) {
-        swprintf_s(dbg, L"[InstallMouseHook] WH_CALLWNDPROC FAILED: %d\n", GetLastError());
-        DebugLog(dbg);
-    } else {
-        DebugLog(L"[InstallMouseHook] WH_CALLWNDPROC installed OK\n");
-    }
-
-    // 同时也钩住 Shell_TrayWnd 的线程（任务栏主线程）
-    DWORD dwTaskbarThreadId = GetWindowThreadProcessId(hTaskbar, nullptr);
-    if (dwTaskbarThreadId != dwTrayNotifyThreadId) {
-        g_hGetMsgHook2 = SetWindowsHookExW(WH_GETMESSAGE, GetMsgProc,
-            nullptr, dwTaskbarThreadId);
-        if (g_hGetMsgHook2) {
-            DebugLog(L"[InstallMouseHook] WH_GETMESSAGE on Taskbar thread OK\n");
+    // Win10: 尝试子类化 TrayClockWClass
+    HWND hClock = FindWindowExW(hTrayNotify, nullptr, L"TrayClockWClass", nullptr);
+    if (hClock) {
+        g_hCachedClock = hClock;
+        g_OriginalClockProc = (WNDPROC)SetWindowLongPtrW(hClock, GWLP_WNDPROC, (LONG_PTR)SubclassedClockProc);
+        if (g_OriginalClockProc) {
+            g_bClockSubclassed2 = true;
+            DebugLog(L"[InstallMouseHook] TrayClockWClass subclassed OK\n");
         }
-        g_hCallWndProcHook2 = SetWindowsHookExW(WH_CALLWNDPROC, CallWndProcProc,
-            nullptr, dwTaskbarThreadId);
-        if (g_hCallWndProcHook2) {
-            DebugLog(L"[InstallMouseHook] WH_CALLWNDPROC on Taskbar thread OK\n");
-        }
+        return g_bClockSubclassed2;
     }
 
-    // 额外：安装 WH_MOUSE_LL 低级鼠标钩子
-    // 即使 GVINPUT 绕过了标准消息管道，LL 钩子可能仍能捕获
-    g_hMouseLLHook = SetWindowsHookExW(
-        WH_MOUSE_LL, LowLevelMouseProc,
-        g_hModule, 0  // 全局钩子，线程ID=0
-    );
-    if (g_hMouseLLHook) {
-        DebugLog(L"[InstallMouseHook] WH_MOUSE_LL installed OK\n");
-    } else {
-        swprintf_s(dbg, L"[InstallMouseHook] WH_MOUSE_LL FAILED: %d\n", GetLastError());
-        DebugLog(dbg);
-    }
-
-    // 额外：安装 SetWinEventHook 监控可访问性事件
-    // Windows 11 XAML 时钟不使用标准鼠标消息，但可能触发可访问性事件
-    // 监控所有事件范围以诊断
-    // 注意：进程ID=0 表示监控所有进程（日历弹窗可能在 ShellExperienceHost.exe 中）
-    g_hWinEventHook = SetWinEventHook(
-        EVENT_MIN, EVENT_MAX,
-        nullptr, WinEventProc,
-        0, 0,  // 所有进程，所有线程
-        WINEVENT_OUTOFCONTEXT
-    );
-    if (g_hWinEventHook) {
-        DebugLog(L"[InstallMouseHook] SetWinEventHook installed OK\n");
-    } else {
-        swprintf_s(dbg, L"[InstallMouseHook] SetWinEventHook FAILED: %d\n", GetLastError());
-        DebugLog(dbg);
-    }
-
-    return (g_hGetMsgHook != nullptr || g_hCallWndProcHook != nullptr || g_hWinEventHook != nullptr);
+    // Windows 11 的 XAML 任务栏由 App 端 WH_MOUSE_LL 检测；跨进程替换
+    // TrayNotifyWnd/ContentBridge 的窗口过程会破坏原生通知面板的输入链。
+    DebugLog(L"[InstallMouseHook] Win11 taskbar detected; using App mouse hook only\n");
+    return true;
 }
 
+// 移除子类化
 static void RemoveMouseHook() {
-    if (g_hGetMsgHook) {
-        UnhookWindowsHookEx(g_hGetMsgHook);
-        g_hGetMsgHook = nullptr;
+    if (g_bClockSubclassed2 && g_hCachedClock && IsWindow(g_hCachedClock)) {
+        SetWindowLongPtrW(g_hCachedClock, GWLP_WNDPROC, (LONG_PTR)g_OriginalClockProc);
+        g_bClockSubclassed2 = false;
+        DebugLog(L"[RemoveMouseHook] TrayClockWClass unsubclassed\n");
     }
-    if (g_hCallWndProcHook) {
-        UnhookWindowsHookEx(g_hCallWndProcHook);
-        g_hCallWndProcHook = nullptr;
+    if (g_bTrayNotifySubclassed && g_hCachedTrayNotify && IsWindow(g_hCachedTrayNotify)) {
+        SetWindowLongPtrW(g_hCachedTrayNotify, GWLP_WNDPROC, (LONG_PTR)g_OriginalTrayNotifyProc);
+        g_bTrayNotifySubclassed = false;
+        DebugLog(L"[RemoveMouseHook] TrayNotifyWnd unsubclassed\n");
     }
-    if (g_hGetMsgHook2) {
-        UnhookWindowsHookEx(g_hGetMsgHook2);
-        g_hGetMsgHook2 = nullptr;
-    }
-    if (g_hCallWndProcHook2) {
-        UnhookWindowsHookEx(g_hCallWndProcHook2);
-        g_hCallWndProcHook2 = nullptr;
-    }
-    if (g_hWinEventHook) {
-        UnhookWinEvent(g_hWinEventHook);
-        g_hWinEventHook = nullptr;
+    if (g_bContentBridgeSubclassed && g_hCachedContentBridge && IsWindow(g_hCachedContentBridge)) {
+        SetWindowLongPtrW(g_hCachedContentBridge, GWLP_WNDPROC, (LONG_PTR)g_OriginalContentBridgeProc);
+        g_bContentBridgeSubclassed = false;
+        DebugLog(L"[RemoveMouseHook] DesktopWindowContentBridge unsubclassed\n");
     }
     if (g_hMouseLLHook) {
         UnhookWindowsHookEx(g_hMouseLLHook);
         g_hMouseLLHook = nullptr;
+        DebugLog(L"[RemoveMouseHook] WH_MOUSE_LL removed\n");
     }
+    g_OriginalClockProc = nullptr;
+    g_OriginalTrayNotifyProc = nullptr;
+    g_OriginalContentBridgeProc = nullptr;
 }
 
 // ============================================================
@@ -1959,6 +1763,7 @@ static void UninstallHooks() {
 
 static HANDLE g_hInitThread = nullptr;
 static DWORD  g_initThreadId = 0;
+static volatile LONG g_cleanupComplete = FALSE;
 
 static DWORD WINAPI InitThreadProc(LPVOID lpParam) {
     // 在独立线程中初始化，避免 DllMain 的 Loader Lock 限制
@@ -2012,6 +1817,11 @@ static DWORD WINAPI InitThreadProc(LPVOID lpParam) {
     swprintf_s(dbg, L"[InitThread] InstallMouseHook: %s\n", mouseOk ? L"OK" : L"FAILED");
     DebugLog(dbg);
 
+    // 如果鼠标钩子安装失败，在消息循环中重试（explorer 可能还没准备好）
+    if (!mouseOk) {
+        DebugLog(L"[InitThread] Will retry InstallMouseHook in message loop\n");
+    }
+
     // 7. 安装时钟自绘子类化 (Win11)
     bool subclassOk = InstallClockSubclass();
     swprintf_s(dbg, L"[InitThread] InstallClockSubclass: %s\n", subclassOk ? L"OK" : L"SKIPPED");
@@ -2019,147 +1829,50 @@ static DWORD WINAPI InitThreadProc(LPVOID lpParam) {
 
     DebugLog(L"[InitThread] Initialization complete, entering message loop\n");
 
-    // 创建定时器窗口用于日历弹窗检测和 Raw Input
-    // 使用自定义窗口过程来处理 WM_INPUT 消息
-    WNDCLASSW wc = {};
-    wc.lpfnWndProc = [](HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) -> LRESULT {
-        if (uMsg == WM_INPUT) {
-            HRAWINPUT hRawInput = (HRAWINPUT)lParam;
-            UINT size = 0;
-            GetRawInputData(hRawInput, RID_INPUT, nullptr, &size, sizeof(RAWINPUTHEADER));
-            if (size > 0) {
-                std::vector<BYTE> buffer(size);
-                UINT ret = GetRawInputData(hRawInput, RID_INPUT, buffer.data(), &size, sizeof(RAWINPUTHEADER));
-                if (ret == size) {
-                    RAWINPUT* pRaw = (RAWINPUT*)buffer.data();
-                    if (pRaw->header.dwType == RIM_TYPEMOUSE) {
-                        // 检测鼠标按钮按下/释放
-                        USHORT flags = pRaw->data.mouse.usButtonFlags;
-                        if (flags & (RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_LEFT_BUTTON_UP |
-                                     RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_UP)) {
-                            POINT pt;
-                            GetCursorPos(&pt);
-                            bool inClock = IsPointInClockArea(pt.x, pt.y);
-                            
-                            static volatile LONG rawClickCount = 0;
-                            LONG count = InterlockedIncrement(&rawClickCount);
-                            if (count <= 50 || inClock) {
-                                WCHAR dbg[256];
-                                swprintf_s(dbg, L"[RawInput] #%ld flags=0x%04X at (%d,%d) inClock=%d\n",
-                                    count, flags, pt.x, pt.y, inClock);
-                                DebugLog(dbg);
-                            }
-                            
-                            if (inClock) {
-                                if (flags & (RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_LEFT_BUTTON_UP)) {
-                                    DebugLog(L"[RawInput] -> Left click in clock area!\n");
-                                    NotifyClockClick(YCJOKER_MSG_LEFT_CLICK, pt);
-                                } else if (flags & (RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_UP)) {
-                                    DebugLog(L"[RawInput] -> Right click in clock area!\n");
-                                    NotifyClockClick(YCJOKER_MSG_RIGHT_CLICK, pt);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            return DefWindowProcW(hwnd, uMsg, wParam, lParam);
-        }
-        return DefWindowProcW(hwnd, uMsg, wParam, lParam);
-    };
-    wc.hInstance = g_hModule;
-    wc.lpszClassName = L"YcJokerTimerWnd";
-    RegisterClassW(&wc);
-    HWND hTimerWnd = CreateWindowExW(0, L"YcJokerTimerWnd", L"", 0,
-        0, 0, 0, 0, HWND_MESSAGE, nullptr, g_hModule, nullptr);
-    if (hTimerWnd) {
-        // 注册 Raw Input - 监听鼠标设备
-        RAWINPUTDEVICE rid = {};
-        rid.usUsagePage = 0x01;  // Generic Desktop
-        rid.usUsage = 0x02;      // Mouse
-        rid.dwFlags = RIDEV_INPUTSINK;  // 即使窗口不在前台也接收输入
-        rid.hwndTarget = hTimerWnd;
-        if (RegisterRawInputDevices(&rid, 1, sizeof(rid))) {
-            DebugLog(L"[InitThread] Raw Input registered OK\n");
-        } else {
-            WCHAR dbg[128];
-            swprintf_s(dbg, L"[InitThread] Raw Input FAILED: %d\n", GetLastError());
-            DebugLog(dbg);
-        }
-        
-        UINT_PTR timerId = SetTimer(hTimerWnd, 1, 100, CalendarCheckTimerProc);
-        if (timerId) {
-            DebugLog(L"[InitThread] Calendar check timer started (100ms)\n");
-        }
-        
-        // 额外定时器：轮询 GetAsyncKeyState 检测鼠标按键
-        // 作为 Raw Input 和 WH_MOUSE_LL 的后备方案
-        UINT_PTR pollTimerId = SetTimer(hTimerWnd, 2, 50, [](HWND hwnd, UINT uMsg, UINT_PTR idEvent, DWORD dwTime) {
-            static SHORT lastLBtnState = 0;
-            static SHORT lastRBtnState = 0;
-            
-            SHORT lBtn = GetAsyncKeyState(VK_LBUTTON);
-            SHORT rBtn = GetAsyncKeyState(VK_RBUTTON);
-            
-            // 检测按键按下（从0变为负数）
-            bool lBtnDown = (lBtn & 0x8000) && !(lastLBtnState & 0x8000);
-            bool rBtnDown = (rBtn & 0x8000) && !(lastRBtnState & 0x8000);
-            
-            lastLBtnState = lBtn;
-            lastRBtnState = rBtn;
-            
-            if (lBtnDown || rBtnDown) {
-                POINT pt;
-                GetCursorPos(&pt);
-                bool inClock = IsPointInClockArea(pt.x, pt.y);
-                
-                static volatile LONG pollClickCount = 0;
-                LONG count = InterlockedIncrement(&pollClickCount);
-                if (count <= 50 || inClock) {
-                    WCHAR dbg[256];
-                    swprintf_s(dbg, L"[PollAsyncKey] #%ld lBtn=%d rBtn=%d at (%d,%d) inClock=%d\n",
-                        count, (int)lBtnDown, (int)rBtnDown, pt.x, pt.y, inClock);
-                    DebugLog(dbg);
-                }
-                
-                if (inClock) {
-                    if (lBtnDown) {
-                        DebugLog(L"[PollAsyncKey] -> Left click in clock area!\n");
-                        NotifyClockClick(YCJOKER_MSG_LEFT_CLICK, pt);
-                    } else if (rBtnDown) {
-                        DebugLog(L"[PollAsyncKey] -> Right click in clock area!\n");
-                        NotifyClockClick(YCJOKER_MSG_RIGHT_CLICK, pt);
-                    }
-                }
-            }
-        });
-        if (pollTimerId) {
-            DebugLog(L"[InitThread] AsyncKey poll timer started (50ms)\n");
-        }
+    // 创建定时器（使用 Timer Queue，不需要窗口）
+    // 注意：在 explorer.exe 中 CreateWindowExW(HWND_MESSAGE) 会 ERROR_ACCESS_DENIED
+    HANDLE hTimerQueue = CreateTimerQueue();
+    HANDLE hCalendarTimer = nullptr;
+    HANDLE hMouseRetryTimer = nullptr;
+
+    // 日历弹窗检测定时器（TimerQueue，不需要桌面访问）
+    CreateTimerQueueTimer(&hCalendarTimer, hTimerQueue, [](PVOID, BOOLEAN) {
+        CalendarCheckTimerProc(nullptr, 0, 0, 0);
+    }, nullptr, 200, 200, WT_EXECUTEINTIMERTHREAD);
+    if (hCalendarTimer) {
+        DebugLog(L"[InitThread] Calendar check timer started (200ms, TimerQueue)\n");
     }
 
-    // 消息循环
+    // 鼠标钩子重试（如果初始安装失败）
+    if (!mouseOk) {
+        CreateTimerQueueTimer(&hMouseRetryTimer, hTimerQueue, [](PVOID, BOOLEAN fired) {
+            static int retryCount = 0;
+            if (InstallMouseHook()) {
+                DebugLog(L"[InitThread] InstallMouseHook retry succeeded\n");
+            } else {
+                retryCount++;
+                if (retryCount >= 20) {
+                    DebugLog(L"[InitThread] InstallMouseHook retry gave up after 20 attempts\n");
+                }
+            }
+        }, nullptr, 500, 500, WT_EXECUTEINTIMERTHREAD);
+    }
+
+    // 消息循环（子类化窗口过程需要消息泵）
     while (true) {
-        DWORD waitResult = MsgWaitForMultipleObjects(0, nullptr, FALSE, 100, QS_ALLINPUT);
-        
-        if (waitResult == WAIT_TIMEOUT) {
-            continue;
-        }
-        
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) goto exit_loop;
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        // 等待消息（子类化窗口过程需要消息泵）
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 100, QS_ALLINPUT);
     }
 exit_loop:
 
-    // 清理
-    if (hTimerWnd) {
-        KillTimer(hTimerWnd, 1);
-        DestroyWindow(hTimerWnd);
-    }
+    // 清理定时器
+    if (hTimerQueue) DeleteTimerQueueEx(hTimerQueue, INVALID_HANDLE_VALUE);
 
     // 停止管道线程
     g_pipeThreadRunning = false;
@@ -2171,7 +1884,38 @@ exit_loop:
         g_hPipeThread = nullptr;
     }
 
+    UninstallHooks();
+    InterlockedExchange(&g_cleanupComplete, TRUE);
     DebugLog(L"[InitThread] Message loop exited\n");
+    return 0;
+}
+
+extern "C" YCJOKERHOOK_API DWORD WINAPI YcJokerHook_Unload(LPVOID)
+{
+    if (InterlockedCompareExchange(&g_cleanupComplete, FALSE, FALSE)) {
+        FreeLibraryAndExitThread(g_hModule, 0);
+        return 0;
+    }
+
+    if (!g_hInitThread || !g_initThreadId) {
+        return 1;
+    }
+
+    bool quitPosted = false;
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        if (PostThreadMessageW(g_initThreadId, WM_QUIT, 0, 0)) {
+            quitPosted = true;
+            break;
+        }
+        Sleep(50);
+    }
+    if (!quitPosted) return 1;
+
+    if (WaitForSingleObject(g_hInitThread, 10000) != WAIT_OBJECT_0) {
+        return 2;
+    }
+
+    FreeLibraryAndExitThread(g_hModule, 0);
     return 0;
 }
 

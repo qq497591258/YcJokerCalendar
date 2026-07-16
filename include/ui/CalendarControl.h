@@ -57,23 +57,23 @@ private:
     int m_firstDayOfWeek = 1;  // Monday
     std::set<std::wstring> m_eventDates;
 
-    // 布局参数
+    // 布局参数：调整 m_cellHeight 后，同时将 skin/main.xml 的 CalendarGrid height 设为 m_cellHeight * 6。
     int m_headerHeight = 0;     // 导航栏由 XML 处理
     int m_weekdayHeight = 0;    // 星期标题由 XML 处理
-    int m_cellHeight = 36;
+    int m_cellHeight = 60;
     int m_cellWidth = 0;
     int m_rows = 6;
     int m_todayButtonHeight = 0;  // 今天按钮由 XML 处理
 
     // 颜色
-    DWORD m_clrText = 0xFF1A1A1A;
+    DWORD m_clrText = 0xFF253142;
     DWORD m_clrTextOther = 0xFFCCCCCC;
-    DWORD m_clrTextWeekend = 0xFFCC4444;
-    DWORD m_clrSelected = 0xFF4488CC;
+    DWORD m_clrTextWeekend = 0xFFE2555F;
+    DWORD m_clrSelected = 0xFF4A90F4;
     DWORD m_clrSelectedText = 0xFFFFFFFF;
-    DWORD m_clrHover = 0xFFE0E0E0;
-    DWORD m_clrToday = 0xFF4488CC;
-    DWORD m_clrEventDot = 0xFF4488CC;
+    DWORD m_clrHover = 0xFFEAF3FF;
+    DWORD m_clrToday = 0xFF4488F0;
+    DWORD m_clrEventDot = 0xFF4488F0;
 };
 
 #endif // CALENDARCONTROL_H

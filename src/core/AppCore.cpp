@@ -2,6 +2,7 @@
 #include "ui/MainWindow.h"
 #include "ui/TrayIcon.h"
 #include "ui/SettingsDialog.h"
+#include "lunar/HolidayCache.h"
 #include "core/SettingsManager.h"
 #include "core/ReminderManager.h"
 #include "database/DatabaseManager.h"
@@ -11,8 +12,53 @@
 
 #include <windows.h>
 #include <commctrl.h>
-#include <chrono>
 #include <cstdio>
+
+namespace {
+constexpr UINT WM_SHOW_CLOCK_CONTEXT_MENU = WM_APP + 1;
+
+void RunInjectorCommand(const wchar_t* command)
+{
+    wchar_t exePath[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+    wchar_t* lastSlash = wcsrchr(exePath, L'\\');
+    if (!lastSlash) return;
+    *lastSlash = L'\0';
+
+    std::wstring injectorPath = exePath;
+    injectorPath += L"\\YcJokerInjector.exe";
+
+    SHELLEXECUTEINFOW sei = {};
+    sei.cbSize = sizeof(sei);
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+    sei.lpVerb = L"open";
+    sei.lpFile = injectorPath.c_str();
+    sei.lpParameters = command;
+    sei.nShow = SW_HIDE;
+    if (ShellExecuteExW(&sei) && sei.hProcess) {
+        WaitForSingleObject(sei.hProcess, 5000);
+        CloseHandle(sei.hProcess);
+    }
+}
+
+void RefreshTaskbarClock()
+{
+    constexpr wchar_t kRefreshValueName[] = L"_temp_ycjoker_taskbar-clock-refresh";
+    HKEY timeDateKey = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,
+                      L"Control Panel\\TimeDate\\AdditionalClocks",
+                      0,
+                      KEY_WRITE,
+                      &timeDateKey) != ERROR_SUCCESS) {
+        return;
+    }
+
+    RegSetValueExW(timeDateKey, kRefreshValueName, 0, REG_SZ,
+                   reinterpret_cast<const BYTE*>(L""), sizeof(wchar_t));
+    RegDeleteValueW(timeDateKey, kRefreshValueName);
+    RegCloseKey(timeDateKey);
+}
+}
 
 #define WM_TRAYICON_MSG (WM_USER + 100)
 
@@ -49,12 +95,48 @@ AppCore::~AppCore()
 
 LRESULT CALLBACK AppCore::MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
+    static ULONGLONG lastLeftClickTick = 0;
+    static ULONGLONG lastRightClickTick = 0;
+
     if (s_instance) {
         // WM_HOTKEY
         if (uMsg == WM_HOTKEY) {
             AppLog("[MsgWndProc] WM_HOTKEY received");
             if (s_instance->onHotkeyPressed) {
                 s_instance->onHotkeyPressed();
+            }
+            return 0;
+        }
+
+        if (uMsg == WM_SHOW_CLOCK_CONTEXT_MENU) {
+            s_instance->showClockContextMenu();
+            return 0;
+        }
+
+        // WH_MOUSE_LL 钩子发来的点击消息
+        if (uMsg == WM_USER + 100) {
+            ULONGLONG now = GetTickCount64();
+            if (now - lastLeftClickTick < 120) return 0;
+            lastLeftClickTick = now;
+            AppLog("[MsgWndProc] Clock left click (from WH_MOUSE_LL)");
+            if (s_instance->m_hookManager && s_instance->m_hookManager->onClockClicked) {
+                s_instance->m_hookManager->onClockClicked();
+            }
+            return 0;
+        }
+        if (uMsg == WM_USER + 101) {
+            ULONGLONG now = GetTickCount64();
+            if (now - lastRightClickTick < 120) return 0;
+            lastRightClickTick = now;
+            AppLog("[MsgWndProc] Clock right click (from WH_MOUSE_LL)");
+            if (s_instance->m_hookManager && s_instance->m_hookManager->onClockRightClicked) {
+                s_instance->m_hookManager->onClockRightClicked();
+            }
+            return 0;
+        }
+        if (uMsg == WM_USER + 102) {
+            if (s_instance->m_hookManager && s_instance->m_hookManager->onCalendarPopup) {
+                s_instance->m_hookManager->onCalendarPopup();
             }
             return 0;
         }
@@ -100,13 +182,15 @@ bool AppCore::initialize()
     // 初始化数据库
     DatabaseManager::instance().initialize();
 
+    // 启动时在后台校验当年节假日；12 月额外校验下一年数据。
+    HolidayCache::instance().initialize();
+
     // 创建主窗口
     m_mainWindow = new MainWindow(m_settings);
 
-    // 创建系统托盘
+    // 创建菜单宿主，但不显示系统托盘图标
     m_trayIcon = new TrayIcon();
     m_trayIcon->create(m_hwndMsg, GetModuleHandle(nullptr), 1);
-    m_trayIcon->show();
 
     // 创建全局热键
     m_hotkey = new GlobalHotkey();
@@ -121,6 +205,7 @@ bool AppCore::initialize()
 
     // 创建 Hook 管理器
     m_hookManager = new HookManager();
+    m_hookManager->m_hwndMsg = m_hwndMsg;
     m_hookManager->initialize();
     m_hookManager->writeConfig(m_settings);
 
@@ -140,13 +225,9 @@ bool AppCore::initialize()
     // 托盘
     m_trayIcon->onShowClicked = [this]() { onTrayActivated(); };
     m_trayIcon->onSettingsClicked = [this]() { onShowSettings(); };
-    m_trayIcon->onExitClicked = [this]() {
-        if (m_hookManager) {
-            m_hookManager->disableHook();
-            Sleep(1500);
-            m_hookManager->uninject();
-        }
-        PostQuitMessage(0);
+    m_trayIcon->onExitClicked = [this]() { shutdownApplication(); };
+    m_trayIcon->onMenuActiveChanged = [this](bool active) {
+        if (m_hookManager) m_hookManager->setMenuActive(active);
     };
 
     // 热键
@@ -161,7 +242,7 @@ bool AppCore::initialize()
         m_mainWindow->toggleVisibility();
     };
 
-    // 时钟点击 - 只显示窗口，不切换（用户点击时钟的意图是查看日历）
+    // 时钟点击 - 立即响应，无延迟（子类化方案已天然防抖）
     m_hookManager->onClockClicked = [this]() {
         AppLog("[AppCore] clockClicked received");
 
@@ -176,36 +257,16 @@ bool AppCore::initialize()
             return;
         }
 
-        // 左键防抖 300ms
-        auto now = std::chrono::steady_clock::now();
-        if (m_lastClickValid) {
-            auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastClickTime).count();
-            if (elapsed < 300) {
-                AppLog("[AppCore] clockClicked debounced");
-                return;
-            }
-        }
-        m_lastClickTime = now;
-        m_lastClickValid = true;
-
-        // 延迟 150ms 显示（等待 Windows 日历面板出现）
-        SetTimer(m_hwndMsg, 1, 150, [](HWND hwnd, UINT, UINT_PTR idEvent, DWORD) {
-            KillTimer(hwnd, idEvent);
-            if (s_instance) {
-                AppLog("[AppCore] Timer fired, showing window");
-                s_instance->m_mainWindow->showAtTrayPosition();
-                AppLog("[AppCore] showAtTrayPosition done");
-            }
-        });
+        // 左键：立即切换窗口状态（不再延迟，子类化检测是同步的）
+        bool visible = ::IsWindowVisible(m_mainWindow->GetHWND()) != FALSE;
+        AppLog(visible ? "[AppCore] Hiding window" : "[AppCore] Showing window");
+        m_mainWindow->toggleVisibility();
+        AppLog("[AppCore] toggleVisibility done");
     };
 
     m_hookManager->onClockRightClicked = [this]() {
-        if (::IsWindowVisible(m_mainWindow->GetHWND())) {
-            m_mainWindow->ShowWindow(false);
-        }
-        if (m_trayIcon) {
-            m_trayIcon->showContextMenu();
-        }
+        AppLog("[AppCore] clockRightClicked received");
+        PostMessageW(m_hwndMsg, WM_SHOW_CLOCK_CONTEXT_MENU, 0, 0);
     };
 
     // 日历弹窗检测 - Windows 日历面板出现时触发
@@ -262,6 +323,49 @@ void AppCore::run()
     }
 }
 
+void AppCore::shutdownApplication()
+{
+    if (m_isShuttingDown) {
+        return;
+    }
+    m_isShuttingDown = true;
+
+    AppLog("[AppCore] shutdownApplication begin");
+    if (m_hookManager) {
+        m_hookManager->disableHook();
+    }
+
+    RefreshTaskbarClock();
+    Sleep(500);
+    RunInjectorCommand(L"uninstall");
+
+    if (m_hookManager) {
+        m_hookManager->uninject();
+    }
+
+    if (m_mainWindow && ::IsWindow(m_mainWindow->GetHWND())) {
+        m_mainWindow->ShowWindow(false);
+        ::DestroyWindow(m_mainWindow->GetHWND());
+    }
+    if (m_hwndMsg && ::IsWindow(m_hwndMsg)) {
+        ::DestroyWindow(m_hwndMsg);
+        m_hwndMsg = nullptr;
+    }
+    AppLog("[AppCore] shutdownApplication end");
+    PostQuitMessage(0);
+}
+
+void AppCore::showClockContextMenu()
+{
+    if (::IsWindowVisible(m_mainWindow->GetHWND())) {
+        m_mainWindow->ShowWindow(false);
+    }
+    if (m_trayIcon) {
+        AppLog("[AppCore] showing context menu for clock right click");
+        m_trayIcon->showContextMenu();
+    }
+}
+
 void AppCore::onTrayActivated()
 {
     m_mainWindow->toggleVisibility();
@@ -294,6 +398,7 @@ void AppCore::onShowSettings()
     dialog.onUninjectRequested = [this]() {
         if (m_hookManager) {
             m_hookManager->disableHook();
+            RunInjectorCommand(L"uninstall");
             m_hookManager->uninject();
         }
     };

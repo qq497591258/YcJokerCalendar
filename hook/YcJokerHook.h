@@ -34,9 +34,6 @@
 #define YCJOKER_CLOCK_CLICK_EVENT      L"YcJokerClockClicked"
 #define YCJOKER_CLOCK_RCLICK_EVENT     L"YcJokerClockRightClicked"
 
-// 命名事件 - 外部触发显示窗口（YcJokerShow.exe 使用）
-#define YCJOKER_SHOW_WINDOW_EVENT      L"YcJokerShowWindow"
-
 // 时钟区域检测：时钟在 TrayNotifyWnd 左侧的宽度（像素）
 #define YCJOKER_CLOCK_AREA_WIDTH       200
 
@@ -86,6 +83,7 @@ typedef struct _YCJOKER_HOOK_CONFIG {
     WCHAR   szTooltipLine[512];     // 托盘提示模板
     WCHAR   szTimeFormat[64];       // 原始时间格式 (用于匹配时钟调用)
     WCHAR   szDateFormat[64];       // 原始日期格式 (用于匹配时钟调用)
+    DWORD   bMenuActive;            // App 右键菜单是否正在显示（1=是，DLL 不吞鼠标）
 } YCJOKER_HOOK_CONFIG, *PYCJOKER_HOOK_CONFIG;
 #pragma pack(pop)
 
@@ -95,5 +93,7 @@ typedef struct _YCJOKER_HOOK_CONFIG {
 #else
 #define YCJOKERHOOK_API __declspec(dllimport)
 #endif
+
+extern "C" YCJOKERHOOK_API DWORD WINAPI YcJokerHook_Unload(LPVOID reserved);
 
 #endif // YCJOKERHOOK_H

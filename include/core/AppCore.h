@@ -2,7 +2,6 @@
 #define APPCORE_H
 
 #include <windows.h>
-#include <chrono>
 #include <functional>
 
 class MainWindow;
@@ -34,6 +33,8 @@ public:
     HookManager* hookManager() const { return m_hookManager; }
 
 private:
+    void shutdownApplication();
+    void showClockContextMenu();
     void onTrayActivated();
     void onShowSettings();
 
@@ -45,8 +46,7 @@ private:
     ReminderManager *m_reminderManager = nullptr;
     HookManager *m_hookManager = nullptr;
 
-    std::chrono::steady_clock::time_point m_lastClickTime;
-    bool m_lastClickValid = false;
+    bool m_isShuttingDown = false;
 
     HWND m_hwndMsg = nullptr;  // 消息窗口句柄（用于接收 WM_HOTKEY 等）
     static LRESULT CALLBACK MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);

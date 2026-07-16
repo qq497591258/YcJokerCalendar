@@ -52,6 +52,7 @@ set(ALL_SOURCES
     src/lunar/LunarConverter.cpp
     src/lunar/SolarTerms.cpp
     src/lunar/Holidays.cpp
+    src/lunar/HolidayCache.cpp
     src/utils/GlobalHotkey.cpp
     src/utils/AutoStart.cpp
     src/utils/DateTimeFormatter.cpp
@@ -85,6 +86,7 @@ target_link_libraries(YcJokerCalendar PRIVATE
     advapi32
     user32
     gdi32
+    msimg32
     ole32
     oleaut32
     uuid
@@ -92,6 +94,8 @@ target_link_libraries(YcJokerCalendar PRIVATE
     winmm
     version
     shlwapi
+    wininet
+    winhttp
 )
 
 target_compile_definitions(YcJokerCalendar PRIVATE
@@ -207,25 +211,5 @@ target_compile_definitions(YcJokerInjector PRIVATE
 target_compile_options(YcJokerInjector PRIVATE /utf-8)
 
 set_target_properties(YcJokerInjector PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
-)
-
-# ============================================================
-# 外部触发工具 (YcJokerShow.exe)
-# ============================================================
-
-add_executable(YcJokerShow
-    utils/YcJokerShow.cpp
-)
-
-target_compile_definitions(YcJokerShow PRIVATE
-    WIN32_LEAN_AND_MEAN
-    UNICODE
-    _UNICODE
-)
-
-target_compile_options(YcJokerShow PRIVATE /utf-8)
-
-set_target_properties(YcJokerShow PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )

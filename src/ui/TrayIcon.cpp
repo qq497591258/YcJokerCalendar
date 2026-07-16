@@ -1,4 +1,5 @@
 #include "ui/TrayIcon.h"
+#include "YcJokerHook.h"
 #include <shellapi.h>
 #include <windows.h>
 
@@ -88,14 +89,57 @@ void TrayIcon::handleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
 void TrayIcon::showContextMenu()
 {
+    showContextMenu(nullptr);
+}
+
+void TrayIcon::showContextMenu(HWND foregroundHwnd)
+{
     if (!m_hMenu || !m_hwndOwner) return;
+
+    if (onMenuActiveChanged) onMenuActiveChanged(true);
+
+    // 通知 Hook DLL：菜单即将弹出，不要吞掉鼠标事件
+    HANDLE hMap = OpenFileMappingW(FILE_MAP_WRITE, FALSE, L"YcJokerHookConfig");
+    if (hMap) {
+        void* pView = MapViewOfFile(hMap, FILE_MAP_WRITE, 0, 0, 0);
+        if (pView) {
+            PYCJOKER_HOOK_CONFIG pCfg = static_cast<PYCJOKER_HOOK_CONFIG>(pView);
+            pCfg->bMenuActive = 1;
+            ++pCfg->dwVersion;
+            UnmapViewOfFile(pView);
+        }
+        CloseHandle(hMap);
+    }
 
     POINT pt;
     GetCursorPos(&pt);
-    SetForegroundWindow(m_hwndOwner);
+    if (foregroundHwnd && IsWindow(foregroundHwnd)) {
+        SetForegroundWindow(foregroundHwnd);
+    } else {
+        HWND hwndForeground = GetForegroundWindow();
+        if (hwndForeground) {
+            SetForegroundWindow(hwndForeground);
+        } else {
+            SetForegroundWindow(m_hwndOwner);
+        }
+    }
     UINT cmd = TrackPopupMenu(m_hMenu, TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD,
         pt.x, pt.y, 0, m_hwndOwner, nullptr);
     PostMessageW(m_hwndOwner, WM_NULL, 0, 0);
+
+    // 通知 Hook DLL：菜单已关闭，恢复鼠标拦截
+    hMap = OpenFileMappingW(FILE_MAP_WRITE, FALSE, L"YcJokerHookConfig");
+    if (hMap) {
+        void* pView = MapViewOfFile(hMap, FILE_MAP_WRITE, 0, 0, 0);
+        if (pView) {
+            PYCJOKER_HOOK_CONFIG pCfg = static_cast<PYCJOKER_HOOK_CONFIG>(pView);
+            pCfg->bMenuActive = 0;
+            ++pCfg->dwVersion;
+            UnmapViewOfFile(pView);
+        }
+        CloseHandle(hMap);
+    }
+    if (onMenuActiveChanged) onMenuActiveChanged(false);
 
     switch (cmd) {
     case ID_SHOW:

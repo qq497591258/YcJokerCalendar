@@ -41,6 +41,7 @@ protected:
     virtual void InitWindow() override;
     virtual void Notify(DuiLib::TNotifyUI& msg) override;
     virtual LRESULT HandleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam) override;
+    virtual LRESULT OnClose(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) override;
     virtual LRESULT OnKillFocus(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) override;
     virtual LRESULT OnNcHitTest(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) override;
 
@@ -53,22 +54,35 @@ private:
     void updateCalendarDisplay();
     void updateEventList();
     void updateNoteContent();
+    void showMonthPicker();
+    void showYearPicker();
+    void hideCalendarPicker();
+    void updateMonthPicker();
+    void updateYearPicker();
+    void clampSelectedDay();
 
     SettingsManager *m_settings = nullptr;
     int m_selectedYear = 0;
     int m_selectedMonth = 0;
     int m_selectedDay = 0;
+    int m_yearPickerStart = 0;
+    enum class CalendarPickerMode { None, Month, Year };
+    CalendarPickerMode m_calendarPickerMode = CalendarPickerMode::None;
     std::wstring m_currentTheme;
 
     // 控件指针
     DuiLib::CLabelUI *m_pTimeLabel = nullptr;
     DuiLib::CLabelUI *m_pDateLabel = nullptr;
     DuiLib::CLabelUI *m_pLunarLabel = nullptr;
-    DuiLib::CLabelUI *m_pMonthYearLabel = nullptr;
+    DuiLib::CButtonUI *m_pMonthYearButton = nullptr;
+    DuiLib::CContainerUI *m_pCalendarGridArea = nullptr;
+    DuiLib::CContainerUI *m_pMonthPicker = nullptr;
+    DuiLib::CContainerUI *m_pYearPicker = nullptr;
     DuiLib::CButtonUI *m_pPrevMonthBtn = nullptr;
     DuiLib::CButtonUI *m_pNextMonthBtn = nullptr;
     DuiLib::CButtonUI *m_pTodayBtn = nullptr;
     DuiLib::CButtonUI *m_pAddEventBtn = nullptr;
+    DuiLib::CButtonUI *m_pCalendarAddEventBtn = nullptr;
     DuiLib::CLabelUI *m_pEventDateLabel = nullptr;
     DuiLib::CRichEditUI *m_pEventListContent = nullptr;
     DuiLib::CRichEditUI *m_pNoteEdit = nullptr;

@@ -14,7 +14,49 @@
 #include <sqlite3.h>
 #include <windows.h>
 #include <commctrl.h>
+#include <dwmapi.h>
 #include <chrono>
+
+#pragma comment(lib, "dwmapi.lib")
+
+// Win10 SetWindowCompositionAttribute (Acrylic blur)
+struct ACCENTPOLICY {
+    int nAccentState;
+    int nFlags;
+    int nColor;
+    int nAnimationId;
+};
+struct WINCOMPATTRDATA {
+    int nAttribute;
+    PVOID pData;
+    ULONG ulDataSize;
+};
+
+static void EnableAcrylicBlur(HWND hwnd)
+{
+    // 方法1: SetWindowCompositionAttribute - ACCENT_ENABLE_BLURBEHIND
+    HMODULE hUser32 = GetModuleHandleW(L"user32.dll");
+    if (hUser32) {
+        auto pSetWindowCompositionAttribute = reinterpret_cast<BOOL(WINAPI*)(HWND, WINCOMPATTRDATA*)>(
+            GetProcAddress(hUser32, "SetWindowCompositionAttribute"));
+        if (pSetWindowCompositionAttribute) {
+            ACCENTPOLICY policy = {};
+            policy.nAccentState = 4; // ACCENT_ENABLE_ACRYLICBLURBEHIND
+            policy.nFlags = 0;
+            policy.nColor = 0x01000000; // 透明，让 layered window 的 alpha 控制
+            WINCOMPATTRDATA data = {};
+            data.nAttribute = 19; // WCA_ACCENT_POLICY
+            data.pData = &policy;
+            data.ulDataSize = sizeof(policy);
+            BOOL result = pSetWindowCompositionAttribute(hwnd, &data);
+            wchar_t dbg[128];
+            swprintf_s(dbg, 128, L"[Acrylic] BLURBEHIND result=%d\n", result);
+            OutputDebugStringW(dbg);
+            return;
+        }
+        OutputDebugStringW(L"[Acrylic] SetWindowCompositionAttribute not found\n");
+    }
+}
 
 MainWindow* MainWindow::s_instance = nullptr;
 
@@ -65,15 +107,23 @@ DuiLib::CControlUI* MainWindow::CreateControl(LPCTSTR pstrClass)
 
 void MainWindow::InitWindow()
 {
+    // 启用 layered 模式以支持 alpha 通道（实现半透明效果）
+    m_PaintManager.SetLayered(true);
+    m_PaintManager.SetLayeredOpacity(255);
+
     // 获取控件指针
     m_pTimeLabel = static_cast<DuiLib::CLabelUI*>(m_PaintManager.FindControl(L"TimeLabel"));
     m_pDateLabel = static_cast<DuiLib::CLabelUI*>(m_PaintManager.FindControl(L"DateLabel"));
     m_pLunarLabel = static_cast<DuiLib::CLabelUI*>(m_PaintManager.FindControl(L"LunarLabel"));
-    m_pMonthYearLabel = static_cast<DuiLib::CLabelUI*>(m_PaintManager.FindControl(L"MonthYearLabel"));
+    m_pMonthYearButton = static_cast<DuiLib::CButtonUI*>(m_PaintManager.FindControl(L"MonthYearButton"));
+    m_pCalendarGridArea = static_cast<DuiLib::CContainerUI*>(m_PaintManager.FindControl(L"CalendarGridArea"));
+    m_pMonthPicker = static_cast<DuiLib::CContainerUI*>(m_PaintManager.FindControl(L"MonthPicker"));
+    m_pYearPicker = static_cast<DuiLib::CContainerUI*>(m_PaintManager.FindControl(L"YearPicker"));
     m_pPrevMonthBtn = static_cast<DuiLib::CButtonUI*>(m_PaintManager.FindControl(L"PrevMonth"));
     m_pNextMonthBtn = static_cast<DuiLib::CButtonUI*>(m_PaintManager.FindControl(L"NextMonth"));
     m_pTodayBtn = static_cast<DuiLib::CButtonUI*>(m_PaintManager.FindControl(L"TodayButton"));
     m_pAddEventBtn = static_cast<DuiLib::CButtonUI*>(m_PaintManager.FindControl(L"AddEventBtn"));
+    m_pCalendarAddEventBtn = static_cast<DuiLib::CButtonUI*>(m_PaintManager.FindControl(L"CalendarAddEventBtn"));
     m_pEventDateLabel = static_cast<DuiLib::CLabelUI*>(m_PaintManager.FindControl(L"EventDateLabel"));
     m_pEventListContent = static_cast<DuiLib::CRichEditUI*>(m_PaintManager.FindControl(L"EventListContent"));
     m_pNoteEdit = static_cast<DuiLib::CRichEditUI*>(m_PaintManager.FindControl(L"NoteEdit"));
@@ -102,25 +152,71 @@ void MainWindow::Notify(DuiLib::TNotifyUI& msg)
 {
     if (msg.sType == DUI_MSGTYPE_CLICK) {
         if (msg.pSender == m_pPrevMonthBtn) {
-            m_selectedMonth--;
-            if (m_selectedMonth < 1) { m_selectedMonth = 12; m_selectedYear--; }
-            updateCalendarDisplay();
+            if (m_calendarPickerMode == CalendarPickerMode::Year) {
+                m_yearPickerStart -= 12;
+                updateCalendarDisplay();
+                updateYearPicker();
+            } else {
+                m_selectedMonth--;
+                if (m_selectedMonth < 1) { m_selectedMonth = 12; m_selectedYear--; }
+                updateCalendarDisplay();
+            }
         } else if (msg.pSender == m_pNextMonthBtn) {
-            m_selectedMonth++;
-            if (m_selectedMonth > 12) { m_selectedMonth = 1; m_selectedYear++; }
-            updateCalendarDisplay();
+            if (m_calendarPickerMode == CalendarPickerMode::Year) {
+                m_yearPickerStart += 12;
+                updateCalendarDisplay();
+                updateYearPicker();
+            } else {
+                m_selectedMonth++;
+                if (m_selectedMonth > 12) { m_selectedMonth = 1; m_selectedYear++; }
+                updateCalendarDisplay();
+            }
+        } else if (msg.pSender == m_pMonthYearButton) {
+            if (m_calendarPickerMode == CalendarPickerMode::None) {
+                showMonthPicker();
+            } else if (m_calendarPickerMode == CalendarPickerMode::Month) {
+                showYearPicker();
+            } else {
+                showMonthPicker();
+            }
         } else if (msg.pSender == m_pTodayBtn) {
             SYSTEMTIME st;
             GetLocalTime(&st);
             m_selectedYear = st.wYear;
             m_selectedMonth = st.wMonth;
             m_selectedDay = st.wDay;
+            hideCalendarPicker();
             updateCalendarDisplay();
             updateEventList();
             updateNoteContent();
-        } else if (msg.pSender == m_pAddEventBtn) {
+        } else if (msg.pSender == m_pAddEventBtn || msg.pSender == m_pCalendarAddEventBtn) {
             if (onDateSelected) {
                 onDateSelected(m_selectedYear, m_selectedMonth, m_selectedDay);
+            }
+        } else {
+            for (int month = 1; month <= 12; ++month) {
+                wchar_t name[32];
+                swprintf_s(name, L"MonthOption%d", month);
+                if (msg.pSender == m_PaintManager.FindControl(name)) {
+                    m_selectedMonth = month;
+                    clampSelectedDay();
+                    hideCalendarPicker();
+                    updateCalendarDisplay();
+                    updateEventList();
+                    updateNoteContent();
+                    return;
+                }
+            }
+
+            for (int index = 0; index < 12; ++index) {
+                wchar_t name[32];
+                swprintf_s(name, L"YearOption%d", index);
+                if (msg.pSender == m_PaintManager.FindControl(name)) {
+                    m_selectedYear = m_yearPickerStart + index;
+                    clampSelectedDay();
+                    showMonthPicker();
+                    return;
+                }
             }
         }
     }
@@ -144,6 +240,7 @@ LRESULT MainWindow::OnKillFocus(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& b
         return 0;
     }
     // 延迟隐藏，避免与托盘点击冲突
+    KillTimer(GetHWND(), 1002);
     SetTimer(GetHWND(), 1002, 300, [](HWND hwnd, UINT, UINT_PTR idEvent, DWORD) {
         KillTimer(hwnd, idEvent);
         if (s_instance) {
@@ -180,12 +277,22 @@ LRESULT MainWindow::OnNcHitTest(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& b
     return 0;
 }
 
+LRESULT MainWindow::OnClose(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+{
+    bHandled = TRUE;
+    ::PostMessageW(::GetParent(GetHWND()), WM_CLOSE, 0, 0);
+    ::PostQuitMessage(0);
+    return 0;
+}
+
 void MainWindow::showAtTrayPosition()
 {
-    positionWindow();
-
     HWND hwnd = GetHWND();
     if (!hwnd) return;
+
+    KillTimer(hwnd, 1002);
+    KillTimer(hwnd, 1003);
+    positionWindow();
 
     RECT rc;
     GetWindowRect(hwnd, &rc);
@@ -195,25 +302,12 @@ void MainWindow::showAtTrayPosition()
         rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top,
         SWP_NOSIZE | SWP_NOACTIVATE);
 
-    ShowWindow(true);
-    
     // 启用 m_firstShow 保护，防止 OnKillFocus 立即隐藏
     m_firstShow = true;
+    ShowWindow(true);
 
-    // 强制前台
-    DWORD foregroundThreadId = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
-    DWORD currentThreadId = GetCurrentThreadId();
-    bool attached = false;
-    if (foregroundThreadId != currentThreadId) {
-        attached = AttachThreadInput(currentThreadId, foregroundThreadId, TRUE);
-    }
-
+    // TOPMOST 已确保窗口可见，仅请求一次前台激活，避免跨线程输入绑定卡顿
     SetForegroundWindow(hwnd);
-    BringWindowToTop(hwnd);
-
-    if (attached) {
-        AttachThreadInput(currentThreadId, foregroundThreadId, FALSE);
-    }
 
     // 短暂延迟后取消 TOPMOST 并启用自动隐藏
     SetTimer(hwnd, 1003, 500, [](HWND h, UINT, UINT_PTR id, DWORD) {
@@ -227,8 +321,15 @@ void MainWindow::showAtTrayPosition()
 
 void MainWindow::toggleVisibility()
 {
-    if (::IsWindowVisible(GetHWND())) {
+    HWND hwnd = GetHWND();
+    if (!hwnd) return;
+
+    KillTimer(hwnd, 1002);
+    KillTimer(hwnd, 1003);
+    if (::IsWindowVisible(hwnd)) {
         ShowWindow(false);
+        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     } else {
         showAtTrayPosition();
     }
@@ -254,11 +355,7 @@ void MainWindow::setTheme(const std::wstring& theme)
     // 更新背景色 - 通过设置主容器的背景色属性
     DuiLib::CControlUI* pRoot = m_PaintManager.GetRoot();
     if (pRoot) {
-        if (theme == L"dark") {
-            pRoot->SetBkColor(0xFF202020);
-        } else {
-            pRoot->SetBkColor(0xFFF8F8F8);
-        }
+        pRoot->SetBkColor(0xFFFFFFFF);
     }
     InvalidateRect(GetHWND(), nullptr, TRUE);
 }
@@ -291,9 +388,10 @@ void MainWindow::updateDateTimeDisplay()
     GetLocalTime(&st);
 
     if (m_pTimeLabel) {
-        wchar_t buf[32];
-        swprintf_s(buf, L"%02d:%02d", st.wHour, st.wMinute);
-        m_pTimeLabel->SetText(buf);
+        auto tmpl = m_settings->timeLineTemplate();
+        if (tmpl.empty()) tmpl = L"%time%";
+        auto text = DateTimeFormatter::format(tmpl, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        m_pTimeLabel->SetText(text.c_str());
     }
 
     if (m_pDateLabel) {
@@ -311,12 +409,99 @@ void MainWindow::updateDateTimeDisplay()
     }
 }
 
+void MainWindow::showMonthPicker()
+{
+    m_calendarPickerMode = CalendarPickerMode::Month;
+    if (m_pCalendarGridArea) m_pCalendarGridArea->SetVisible(false);
+    if (m_pMonthPicker) m_pMonthPicker->SetVisible(true);
+    if (m_pYearPicker) m_pYearPicker->SetVisible(false);
+    if (m_pPrevMonthBtn) m_pPrevMonthBtn->SetVisible(false);
+    if (m_pNextMonthBtn) m_pNextMonthBtn->SetVisible(false);
+    updateCalendarDisplay();
+    updateMonthPicker();
+}
+
+void MainWindow::showYearPicker()
+{
+    m_calendarPickerMode = CalendarPickerMode::Year;
+    m_yearPickerStart = m_selectedYear - 5;
+    if (m_pCalendarGridArea) m_pCalendarGridArea->SetVisible(false);
+    if (m_pMonthPicker) m_pMonthPicker->SetVisible(false);
+    if (m_pYearPicker) m_pYearPicker->SetVisible(true);
+    if (m_pPrevMonthBtn) m_pPrevMonthBtn->SetVisible(true);
+    if (m_pNextMonthBtn) m_pNextMonthBtn->SetVisible(true);
+    updateCalendarDisplay();
+    updateYearPicker();
+}
+
+void MainWindow::hideCalendarPicker()
+{
+    m_calendarPickerMode = CalendarPickerMode::None;
+    if (m_pCalendarGridArea) m_pCalendarGridArea->SetVisible(true);
+    if (m_pMonthPicker) m_pMonthPicker->SetVisible(false);
+    if (m_pYearPicker) m_pYearPicker->SetVisible(false);
+    if (m_pPrevMonthBtn) m_pPrevMonthBtn->SetVisible(true);
+    if (m_pNextMonthBtn) m_pNextMonthBtn->SetVisible(true);
+}
+
+void MainWindow::updateMonthPicker()
+{
+    for (int month = 1; month <= 12; ++month) {
+        wchar_t name[32];
+        swprintf_s(name, L"MonthOption%d", month);
+        auto* button = static_cast<DuiLib::CButtonUI*>(m_PaintManager.FindControl(name));
+        if (!button) continue;
+
+        const bool isSelected = month == m_selectedMonth;
+        button->SetTextColor(isSelected ? 0xFFFFFFFF : 0xFF667281);
+        button->SetHotTextColor(isSelected ? 0xFFFFFFFF : 0xFF4488F0);
+        button->SetPushedTextColor(0xFFFFFFFF);
+        button->SetBkColor(isSelected ? 0xFF4488F0 : 0xFFF5F7FA);
+        button->SetHotBkColor(isSelected ? 0xFF3377E0 : 0xFFEAF3FF);
+    }
+}
+
+void MainWindow::updateYearPicker()
+{
+    for (int index = 0; index < 12; ++index) {
+        wchar_t name[32];
+        wchar_t text[16];
+        swprintf_s(name, L"YearOption%d", index);
+        swprintf_s(text, L"%d年", m_yearPickerStart + index);
+        auto* button = static_cast<DuiLib::CButtonUI*>(m_PaintManager.FindControl(name));
+        if (!button) continue;
+
+        const bool isSelected = m_yearPickerStart + index == m_selectedYear;
+        button->SetText(text);
+        button->SetTextColor(isSelected ? 0xFFFFFFFF : 0xFF667281);
+        button->SetHotTextColor(isSelected ? 0xFFFFFFFF : 0xFF4488F0);
+        button->SetPushedTextColor(0xFFFFFFFF);
+        button->SetBkColor(isSelected ? 0xFF4488F0 : 0xFFF5F7FA);
+        button->SetHotBkColor(isSelected ? 0xFF3377E0 : 0xFFEAF3FF);
+    }
+}
+
+void MainWindow::clampSelectedDay()
+{
+    const bool isLeapYear = (m_selectedYear % 4 == 0 && m_selectedYear % 100 != 0) ||
+                            m_selectedYear % 400 == 0;
+    static const int daysPerMonth[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    const int daysInMonth = m_selectedMonth == 2 && isLeapYear ? 29 : daysPerMonth[m_selectedMonth - 1];
+    m_selectedDay = (std::min)(m_selectedDay, daysInMonth);
+}
+
 void MainWindow::updateCalendarDisplay()
 {
-    if (m_pMonthYearLabel) {
+    if (m_pMonthYearButton) {
         wchar_t buf[32];
-        swprintf_s(buf, L"%d年%d月", m_selectedYear, m_selectedMonth);
-        m_pMonthYearLabel->SetText(buf);
+        if (m_calendarPickerMode == CalendarPickerMode::Month) {
+            swprintf_s(buf, L"%d年", m_selectedYear);
+        } else if (m_calendarPickerMode == CalendarPickerMode::Year) {
+            swprintf_s(buf, L"%d - %d", m_yearPickerStart, m_yearPickerStart + 11);
+        } else {
+            swprintf_s(buf, L"%d年%d月", m_selectedYear, m_selectedMonth);
+        }
+        m_pMonthYearButton->SetText(buf);
     }
 
     // 更新日历控件

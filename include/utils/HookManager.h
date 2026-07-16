@@ -24,6 +24,8 @@ public:
     void initialize();
     bool consumeRightClick();
     void disableHook();
+    void setMenuActive(bool active);
+    bool isMenuActive() const;
 
     bool inject();
     bool uninject();
@@ -37,6 +39,12 @@ public:
     // 右键点击标志（由 WH_MOUSE_LL 钩子设置）
     std::atomic<int> m_rightClickPending{0};
     std::atomic<int> m_rightClickTime{0};
+
+    // App 端 WH_MOUSE_LL 钩子状态（public 供回调函数访问）
+    HHOOK m_hMouseLLHook = nullptr;
+    std::atomic<bool> m_mouseRunning{false};
+    DWORD m_lastClickTime = 0;
+    HWND m_hwndMsg = nullptr;  // 消息窗口句柄（用于 PostMessage）
 
 private:
     bool createSharedMem();
@@ -54,11 +62,13 @@ private:
 
     std::thread m_pipeThread;
     std::atomic<bool> m_pipeRunning{false};
+    HANDLE m_hPipeInstance = nullptr;
 
     std::thread m_eventThread;
     std::atomic<bool> m_eventRunning{false};
 
-    HHOOK m_hMouseHook = nullptr;
+    std::thread m_mouseThread;
+    std::atomic<bool> m_menuActive{false};
 };
 
 #endif // HOOKMANAGER_H

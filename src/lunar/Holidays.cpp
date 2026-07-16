@@ -1,4 +1,5 @@
 #include "lunar/Holidays.h"
+#include "lunar/HolidayCache.h"
 #include "lunar/LunarConverter.h"
 
 std::vector<Holiday> Holidays::holidaysForDate(int year, int month, int day)
@@ -37,6 +38,41 @@ std::wstring Holidays::holidayName(int year, int month, int day)
     auto holidays = holidaysForDate(year, month, day);
     if (holidays.empty()) return L"";
     return holidays[0].name;
+}
+
+std::wstring Holidays::statutoryHolidayName(int year, int month, int day)
+{
+    const StatutoryHolidayInfo cachedHoliday = HolidayCache::instance().holidayForDate(year, month, day);
+    if (cachedHoliday.isKnown) {
+        return cachedHoliday.isOffDay ? cachedHoliday.name : L"";
+    }
+
+    // 网络缓存首次建立前的离线后备，确保 2026 年仍可正确显示。
+    // 放假安排每年不同。新增年份时，请按国务院办公厅发布的节假日安排更新这里。
+    struct StatutoryHolidayRange {
+        int startDate;
+        int endDate;
+        const wchar_t* name;
+    };
+
+    static const StatutoryHolidayRange ranges[] = {
+        // 2026 年节假日放假日期；调休上班日不在此列表中。
+        {20260101, 20260103, L"元旦"},
+        {20260215, 20260223, L"春节"},
+        {20260404, 20260406, L"清明节"},
+        {20260501, 20260505, L"劳动节"},
+        {20260619, 20260621, L"端午节"},
+        {20260925, 20260927, L"中秋节"},
+        {20261001, 20261007, L"国庆节"},
+    };
+
+    const int date = year * 10000 + month * 100 + day;
+    for (const auto& range : ranges) {
+        if (date >= range.startDate && date <= range.endDate) {
+            return range.name;
+        }
+    }
+    return L"";
 }
 
 std::vector<Holiday> Holidays::solarHolidays(int year, int month, int day)

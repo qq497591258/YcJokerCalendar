@@ -41,5 +41,6 @@ Thumbs.db
 *.tmp
 *.bak
 *~
+ai-tmp/
 reference/
 build-release/

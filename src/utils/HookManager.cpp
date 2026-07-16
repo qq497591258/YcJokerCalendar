@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <string>
 #include <cstdio>
+#include <thread>
+#include <atomic>
 
 // 调试日志
 static void AppLog(const char* msg) {
@@ -27,6 +29,8 @@ static void AppLog(const char* msg) {
 // Shared memory name for hook DLL communication
 #define SHARED_MEM_NAME L"YcJokerHookConfig"
 #define PIPE_NAME L"\\\\.\\pipe\\YcJokerPipe"
+#define CLICK_DEBOUNCE_MS 150
+#define YCJOKER_CLOCK_AREA_WIDTH 200
 
 HookManager::HookManager()
 {
@@ -81,7 +85,18 @@ void HookManager::disableHook()
     if (m_pConfig) {
         PYCJOKER_HOOK_CONFIG pCfg = static_cast<PYCJOKER_HOOK_CONFIG>(m_pConfig);
         pCfg->dwFlags &= ~YCJOKER_FLAG_ENABLED;
+        ++pCfg->dwVersion;
     }
+}
+
+void HookManager::setMenuActive(bool active)
+{
+    m_menuActive = active;
+}
+
+bool HookManager::isMenuActive() const
+{
+    return m_menuActive;
 }
 
 bool HookManager::inject()
@@ -153,7 +168,8 @@ bool HookManager::uninject()
     if (m_pConfig) {
         PYCJOKER_HOOK_CONFIG pCfg = static_cast<PYCJOKER_HOOK_CONFIG>(m_pConfig);
         pCfg->dwFlags = 0; // clear all flags including ENABLED
-        pCfg->dwVersion = 2; // unhook signal
+        pCfg->bMenuActive = 0;
+        ++pCfg->dwVersion; // bump version to trigger DLL reload
     }
 
     m_injected = false;
@@ -262,8 +278,11 @@ void HookManager::startPipeListener()
                 continue;
             }
 
+            m_hPipeInstance = hPipe;
+
             BOOL connected = ConnectNamedPipe(hPipe, nullptr) ? TRUE : (GetLastError() == ERROR_PIPE_CONNECTED);
             if (!connected) {
+                m_hPipeInstance = nullptr;
                 CloseHandle(hPipe);
                 continue;
             }
@@ -275,16 +294,15 @@ void HookManager::startPipeListener()
                     // 解析 YCJOKER_PIPE_MSG 结构体
                     if (pipeMsg.dwMsgType == YCJOKER_MSG_LEFT_CLICK) {
                         AppLog("[HookManager] Pipe: LEFT_CLICK received");
-                        if (onClockClicked) onClockClicked();
+                        PostMessageW(m_hwndMsg, WM_USER + 100, 0, 0);
                     } else if (pipeMsg.dwMsgType == YCJOKER_MSG_RIGHT_CLICK) {
                         AppLog("[HookManager] Pipe: RIGHT_CLICK received");
                         m_rightClickTime = GetTickCount();
                         m_rightClickPending = 1;
-                        if (onClockRightClicked) onClockRightClicked();
+                        PostMessageW(m_hwndMsg, WM_USER + 101, 0, 0);
                     } else if (pipeMsg.dwMsgType == YCJOKER_MSG_CALENDAR_POPUP) {
                         AppLog("[HookManager] Pipe: CALENDAR_POPUP received");
-                        // 日历弹窗出现 - 使用单独回调，不触发 onClockClicked
-                        if (onCalendarPopup) onCalendarPopup();
+                        PostMessageW(m_hwndMsg, WM_USER + 102, 0, 0);
                     } else if (pipeMsg.dwMsgType == YCJOKER_MSG_HEARTBEAT) {
                         // 心跳，忽略
                     } else {
@@ -295,15 +313,25 @@ void HookManager::startPipeListener()
                 }
             }
 
+            m_hPipeInstance = nullptr;
             CloseHandle(hPipe);
         }
+
+        m_hPipeInstance = nullptr;
     });
 }
 
 void HookManager::stopPipeListener()
 {
     m_pipeRunning = false;
-    // Connect to pipe to unblock the listener
+
+    HANDLE hPipeInstance = m_hPipeInstance;
+    if (hPipeInstance) {
+        CancelIoEx(hPipeInstance, nullptr);
+        DisconnectNamedPipe(hPipeInstance);
+    }
+
+    // Connect to pipe to unblock pending ConnectNamedPipe if needed
     HANDLE hPipe = CreateFileW(PIPE_NAME, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     if (hPipe != INVALID_HANDLE_VALUE) {
         DWORD written = 0;
@@ -323,17 +351,272 @@ void HookManager::stopEventListener()
     // Combined with pipe listener
 }
 
+// 枚举任务栏子窗口，查找时钟区域
+struct EnumClockData { RECT bestRect; bool found; };
+
+static BOOL CALLBACK EnumTaskbarChildren(HWND hWnd, LPARAM lParam) {
+    EnumClockData* pData = reinterpret_cast<EnumClockData*>(lParam);
+    wchar_t className[256] = {};
+    GetClassNameW(hWnd, className, 256);
+    RECT rect;
+    if (GetWindowRect(hWnd, &rect)) {
+        // 查找可能包含时钟的窗口（任务栏右侧的窗口）
+        // 时钟通常在任务栏最右侧
+        if (rect.bottom > rect.top + 20) {  // 有合理高度
+            if (!pData->found || rect.right > pData->bestRect.right) {
+                pData->bestRect = rect;
+                pData->found = true;
+            }
+        }
+    }
+    // 递归枚举子窗口
+    EnumChildWindows(hWnd, EnumTaskbarChildren, lParam);
+    return TRUE;
+}
+
+// 获取时钟区域的屏幕坐标
+static bool GetClockAreaRect(RECT* pRect) {
+    if (!pRect) return false;
+
+    // Win11 多显示器：任务栏可能出现在多个显示器上
+    // 枚举所有 Shell_TrayWnd 和二级任务栏窗口
+    HWND hTaskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (!hTaskbar) return false;
+
+    HWND hTrayNotify = FindWindowExW(hTaskbar, nullptr, L"TrayNotifyWnd", nullptr);
+    if (hTrayNotify) {
+        // Win10: 尝试 TrayClockWClass
+        HWND hClock = FindWindowExW(hTrayNotify, nullptr, L"TrayClockWClass", nullptr);
+        if (hClock) {
+            return GetWindowRect(hClock, pRect) != 0;
+        }
+
+        // Win11: 时钟在 TrayNotifyWnd 右侧
+        RECT trayRect;
+        if (GetWindowRect(hTrayNotify, &trayRect)) {
+            pRect->left = trayRect.right - YCJOKER_CLOCK_AREA_WIDTH;
+            if (pRect->left < trayRect.left) pRect->left = trayRect.left;
+            pRect->top = trayRect.top;
+            pRect->right = trayRect.right;
+            pRect->bottom = trayRect.bottom;
+            return true;
+        }
+    }
+
+    // Win11 多显示器：查找二级任务栏 (Shell_SecondaryTrayWnd)
+    HWND hSecondary = FindWindowW(L"Shell_SecondaryTrayWnd", nullptr);
+    while (hSecondary) {
+        HWND hSecTrayNotify = FindWindowExW(hSecondary, nullptr, L"TrayNotifyWnd", nullptr);
+        if (hSecTrayNotify) {
+            RECT trayRect;
+            if (GetWindowRect(hSecTrayNotify, &trayRect)) {
+                pRect->left = trayRect.right - YCJOKER_CLOCK_AREA_WIDTH;
+                if (pRect->left < trayRect.left) pRect->left = trayRect.left;
+                pRect->top = trayRect.top;
+                pRect->right = trayRect.right;
+                pRect->bottom = trayRect.bottom;
+                return true;
+            }
+        }
+        hSecondary = FindWindowExW(nullptr, hSecondary, L"Shell_SecondaryTrayWnd", nullptr);
+    }
+
+    // 后备：枚举所有任务栏子窗口，查找最右侧的窗口
+    {
+        EnumClockData enumData = {};
+        EnumChildWindows(hTaskbar, EnumTaskbarChildren, reinterpret_cast<LPARAM>(&enumData));
+        if (enumData.found) {
+            pRect->left = enumData.bestRect.right - YCJOKER_CLOCK_AREA_WIDTH;
+            if (pRect->left < enumData.bestRect.left) pRect->left = enumData.bestRect.left;
+            pRect->top = enumData.bestRect.top;
+            pRect->right = enumData.bestRect.right;
+            pRect->bottom = enumData.bestRect.bottom;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static bool IsPointInClockArea(int x, int y) {
+    // 检查主任务栏时钟区域
+    RECT clockRect;
+    if (GetClockAreaRect(&clockRect)) {
+        if (x >= clockRect.left && x <= clockRect.right &&
+            y >= clockRect.top && y <= clockRect.bottom) {
+            return true;
+        }
+    }
+
+    // 检查二级任务栏时钟区域（多显示器）
+    HWND hSecondary = FindWindowW(L"Shell_SecondaryTrayWnd", nullptr);
+    while (hSecondary) {
+        HWND hSecTrayNotify = FindWindowExW(hSecondary, nullptr, L"TrayNotifyWnd", nullptr);
+        if (hSecTrayNotify) {
+            RECT trayRect;
+            if (GetWindowRect(hSecTrayNotify, &trayRect)) {
+                int left = trayRect.right - YCJOKER_CLOCK_AREA_WIDTH;
+                if (left < trayRect.left) left = trayRect.left;
+                if (x >= left && x <= trayRect.right &&
+                    y >= trayRect.top && y <= trayRect.bottom) {
+                    return true;
+                }
+            }
+        }
+        hSecondary = FindWindowExW(nullptr, hSecondary, L"Shell_SecondaryTrayWnd", nullptr);
+    }
+
+    // 后备：如果点击在任务栏 Y 范围内，检查是否在屏幕右侧
+    {
+        HWND hTaskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+        if (hTaskbar) {
+            RECT taskbarRect;
+            if (GetWindowRect(hTaskbar, &taskbarRect)) {
+                if (y >= taskbarRect.top && y <= taskbarRect.bottom) {
+                    // 获取屏幕宽度
+                    int screenWidth = GetSystemMetrics(SM_CXSCREEN);
+                    // 如果点击在主屏幕右侧 250 像素内
+                    if (x >= screenWidth - 250 && x <= screenWidth) {
+                        return true;
+                    }
+                    // 也检查多显示器情况：如果点击在某个显示器右侧
+                    // 获取所有显示器
+                    struct MonitorData { int x; int right; };
+                    MonitorData monitors[4];
+                    int monitorCount = 0;
+                    auto monitorEnum = [](HMONITOR hMon, HDC hdc, LPRECT pRect, LPARAM lParam) -> BOOL {
+                        auto pMonitors = reinterpret_cast<MonitorData*>(lParam);
+                        // monitorCount 通过 pRect 传递
+                        return TRUE;
+                    };
+                    // 简单方案：检查点击是否在任何显示器的右侧 250 像素内
+                    // 使用 MonitorFromPoint
+                    HMONITOR hMon = MonitorFromPoint(POINT{x, y}, MONITOR_DEFAULTTONULL);
+                    if (hMon) {
+                        MONITORINFO mi = {};
+                        mi.cbSize = sizeof(mi);
+                        if (GetMonitorInfoW(hMon, &mi)) {
+                            int monRight = mi.rcMonitor.right;
+                            if (x >= monRight - 250 && x <= monRight) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return false;
+}
+
+// App 端 WH_MOUSE_LL 钩子回调
+static HookManager* g_pHookMgr = nullptr;
+
+static LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
+    if (nCode == HC_ACTION && g_pHookMgr && !g_pHookMgr->isMenuActive()) {
+        if (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN) {
+            MSLLHOOKSTRUCT* pMouse = reinterpret_cast<MSLLHOOKSTRUCT*>(lParam);
+            if (IsPointInClockArea(pMouse->pt.x, pMouse->pt.y)) {
+                DWORD now = GetTickCount();
+                if (now - g_pHookMgr->m_lastClickTime > CLICK_DEBOUNCE_MS) {
+                    g_pHookMgr->m_lastClickTime = now;
+                    if (wParam == WM_LBUTTONDOWN) {
+                        AppLog("[MouseLL] Left click in clock area");
+                        PostMessageW(g_pHookMgr->m_hwndMsg, WM_USER + 100, 0, 0);
+                    } else {
+                        AppLog("[MouseLL] Right click in clock area");
+                        PostMessageW(g_pHookMgr->m_hwndMsg, WM_USER + 101, 0, 0);
+                    }
+                }
+                // 吞掉时钟区域的点击消息，阻止 Windows 弹出日历面板/右键菜单
+                return 1;
+            }
+        }
+    }
+    return CallNextHookEx(nullptr, nCode, wParam, lParam);
+}
+
+// App 端鼠标检测线程（GetAsyncKeyState 轮询 + WH_MOUSE_LL 后备）
+static void MouseHookThread(HookManager* pMgr) {
+    // 尝试 WH_MOUSE_LL 钩子
+    HHOOK hHook = SetWindowsHookExW(WH_MOUSE_LL, LowLevelMouseProc, GetModuleHandleW(nullptr), 0);
+    if (hHook) {
+        pMgr->m_hMouseLLHook = hHook;
+        AppLog("[HookManager] WH_MOUSE_LL hook installed OK");
+    } else {
+        char msg[128];
+        sprintf_s(msg, "[HookManager] SetWindowsHookExW(WH_MOUSE_LL) FAILED: err=%lu", GetLastError());
+        AppLog(msg);
+    }
+
+    // GetAsyncKeyState 轮询（主方案，WH_MOUSE_LL 作为后备）
+    bool lastLBtn = false, lastRBtn = false;
+
+    while (pMgr->m_mouseRunning) {
+        // 处理消息（WH_MOUSE_LL 需要）
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) goto thread_exit;
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+
+        // GetAsyncKeyState 轮询
+        bool lDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+        const bool menuActive = pMgr->isMenuActive();
+        if (!menuActive && lDown && !lastLBtn) {
+            POINT pt;
+            if (GetCursorPos(&pt) && IsPointInClockArea(pt.x, pt.y)) {
+                DWORD now = GetTickCount();
+                if (now - pMgr->m_lastClickTime > CLICK_DEBOUNCE_MS) {
+                    pMgr->m_lastClickTime = now;
+                    AppLog("[MousePoll] Left click in clock area");
+                    PostMessageW(pMgr->m_hwndMsg, WM_USER + 100, 0, 0);
+                }
+            }
+        }
+        lastLBtn = lDown;
+
+        bool rDown = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+        if (!menuActive && rDown && !lastRBtn) {
+            POINT pt;
+            if (GetCursorPos(&pt) && IsPointInClockArea(pt.x, pt.y)) {
+                DWORD now = GetTickCount();
+                if (now - pMgr->m_lastClickTime > CLICK_DEBOUNCE_MS) {
+                    pMgr->m_lastClickTime = now;
+                    AppLog("[MousePoll] Right click in clock area");
+                    PostMessageW(pMgr->m_hwndMsg, WM_USER + 101, 0, 0);
+                }
+            }
+        }
+        lastRBtn = rDown;
+
+        // 16ms 轮询间隔
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 16, QS_ALLINPUT);
+    }
+
+thread_exit:
+    if (hHook) UnhookWindowsHookEx(hHook);
+    pMgr->m_hMouseLLHook = nullptr;
+    AppLog("[HookManager] Mouse thread exiting");
+}
+
 void HookManager::startMouseHook()
 {
-    // WH_MOUSE_LL hook for right-click detection on taskbar clock
-    // This runs in the same thread as the message loop
-    // For now, we rely on the pipe messages from the injected DLL
+    g_pHookMgr = this;
+    m_mouseRunning = true;
+    m_mouseThread = std::thread(MouseHookThread, this);
+    AppLog("[HookManager] Mouse hook thread started (WH_MOUSE_LL)");
 }
 
 void HookManager::stopMouseHook()
 {
-    if (m_hMouseHook) {
-        UnhookWindowsHookEx(m_hMouseHook);
-        m_hMouseHook = nullptr;
+    m_mouseRunning = false;
+    if (m_hMouseLLHook) {
+        PostThreadMessageW(GetThreadId(reinterpret_cast<HANDLE>(m_mouseThread.native_handle())), WM_QUIT, 0, 0);
+    }
+    if (m_mouseThread.joinable()) {
+        m_mouseThread.join();
     }
 }

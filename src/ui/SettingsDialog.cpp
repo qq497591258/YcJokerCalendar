@@ -1,5 +1,6 @@
 #include "ui/SettingsDialog.h"
 #include "core/SettingsManager.h"
+#include "utils/DateTimeFormatter.h"
 
 #include <windows.h>
 
@@ -38,10 +39,20 @@ void SettingsDialog::InitWindow()
     m_pHookTab = static_cast<DuiLib::CButtonUI*>(m_PaintManager.FindControl(L"HookTabBtn"));
 
     loadSettings();
+    switchTab(0);
 }
 
 void SettingsDialog::Notify(DuiLib::TNotifyUI& msg)
 {
+    if (msg.sType == DUI_MSGTYPE_TEXTCHANGED) {
+        DuiLib::CDuiString senderName = msg.pSender->GetName();
+        if (senderName == L"TimeTemplateEdit" || senderName == L"DateTemplateEdit" ||
+            senderName == L"LunarTemplateEdit") {
+            updateFormatPreview();
+        }
+        return;
+    }
+
     if (msg.sType == DUI_MSGTYPE_CLICK) {
         DuiLib::CDuiString senderName = msg.pSender->GetName();
         if (senderName == L"CloseBtn") {
@@ -52,22 +63,56 @@ void SettingsDialog::Notify(DuiLib::TNotifyUI& msg)
         } else if (senderName == L"ApplyBtn") {
             saveSettings();
         } else if (senderName == L"CalendarTabBtn") {
-            if (m_pTabLayout) m_pTabLayout->SelectItem(0);
+            switchTab(0);
         } else if (senderName == L"AppearanceTabBtn") {
-            if (m_pTabLayout) m_pTabLayout->SelectItem(1);
+            switchTab(1);
         } else if (senderName == L"SystemTabBtn") {
-            if (m_pTabLayout) m_pTabLayout->SelectItem(2);
+            switchTab(2);
         } else if (senderName == L"ReminderTabBtn") {
-            if (m_pTabLayout) m_pTabLayout->SelectItem(3);
+            switchTab(3);
         } else if (senderName == L"FormatTabBtn") {
-            if (m_pTabLayout) m_pTabLayout->SelectItem(4);
+            switchTab(4);
         } else if (senderName == L"HookTabBtn") {
-            if (m_pTabLayout) m_pTabLayout->SelectItem(5);
+            switchTab(5);
         } else if (senderName == L"InjectBtn") {
             if (onInjectRequested) onInjectRequested();
         } else if (senderName == L"UninjectBtn") {
             if (onUninjectRequested) onUninjectRequested();
         }
+    }
+}
+
+void SettingsDialog::switchTab(int index)
+{
+    if (!m_pTabLayout) return;
+    m_pTabLayout->SelectItem(index);
+
+    // 选中态样式：蓝底白字
+    auto setActive = [](DuiLib::CButtonUI* btn) {
+        if (!btn) return;
+        btn->SetTextColor(0xFFFFFFFF);
+        btn->SetHotTextColor(0xFFFFFFFF);
+        btn->SetPushedTextColor(0xFFFFFFFF);
+        btn->SetBkColor(0xFF4488F0);
+        btn->SetHotBkColor(0xFF3377E0);
+    };
+    // 非选中态样式：灰底深字
+    auto setInactive = [](DuiLib::CButtonUI* btn) {
+        if (!btn) return;
+        btn->SetTextColor(0xFF666666);
+        btn->SetHotTextColor(0xFF333333);
+        btn->SetPushedTextColor(0xFF1A1A1A);
+        btn->SetBkColor(0xFFF0F0F0);
+        btn->SetHotBkColor(0xFFE8E8E8);
+    };
+
+    DuiLib::CButtonUI* tabs[] = { m_pCalendarTab, m_pAppearanceTab, m_pSystemTab,
+                                   m_pReminderTab, m_pFormatTab, m_pHookTab };
+    for (int i = 0; i < 6; i++) {
+        if (i == index)
+            setActive(tabs[i]);
+        else
+            setInactive(tabs[i]);
     }
 }
 
@@ -108,6 +153,58 @@ void SettingsDialog::loadSettings()
     if (pEnableHook) {
         pEnableHook->Selected(m_settings->getBool(L"Hook", L"Enabled", true));
     }
+
+    // Format templates
+    auto defaults = DateTimeFormatter::defaultTemplates();
+
+    auto pTimeTmpl = static_cast<DuiLib::CEditUI*>(m_PaintManager.FindControl(L"TimeTemplateEdit"));
+    if (pTimeTmpl) {
+        pTimeTmpl->SetText(m_settings->timeLineTemplate().c_str());
+    }
+
+    auto pDateTmpl = static_cast<DuiLib::CEditUI*>(m_PaintManager.FindControl(L"DateTemplateEdit"));
+    if (pDateTmpl) {
+        pDateTmpl->SetText(m_settings->dateLineTemplate().c_str());
+    }
+
+    auto pLunarTmpl = static_cast<DuiLib::CEditUI*>(m_PaintManager.FindControl(L"LunarTemplateEdit"));
+    if (pLunarTmpl) {
+        pLunarTmpl->SetText(m_settings->lunarLineTemplate().c_str());
+    }
+
+    auto pTooltipTmpl = static_cast<DuiLib::CEditUI*>(m_PaintManager.FindControl(L"TooltipTemplateEdit"));
+    if (pTooltipTmpl) {
+        pTooltipTmpl->SetText(m_settings->tooltipTemplate().c_str());
+    }
+
+    updateFormatPreview();
+}
+
+void SettingsDialog::updateFormatPreview()
+{
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+
+    auto formatEdit = [this, &st](const wchar_t* name) {
+        auto edit = static_cast<DuiLib::CEditUI*>(m_PaintManager.FindControl(name));
+        if (!edit) return std::wstring();
+        return DateTimeFormatter::format(edit->GetText().GetData(), st.wYear, st.wMonth, st.wDay,
+                                         st.wHour, st.wMinute, st.wSecond);
+    };
+    auto setPreviewText = [this](const wchar_t* name, const std::wstring& text) {
+        auto label = static_cast<DuiLib::CLabelUI*>(m_PaintManager.FindControl(name));
+        if (label) label->SetText(text.c_str());
+    };
+
+    const std::wstring timeText = formatEdit(L"TimeTemplateEdit");
+    const std::wstring dateText = formatEdit(L"DateTemplateEdit");
+    const std::wstring lunarText = formatEdit(L"LunarTemplateEdit");
+
+    setPreviewText(L"CalendarPreviewTime", timeText);
+    setPreviewText(L"CalendarPreviewDate", dateText);
+    setPreviewText(L"CalendarPreviewLunar", lunarText);
+    setPreviewText(L"ClockPreviewTime", timeText);
+    setPreviewText(L"ClockPreviewDate", dateText);
 }
 
 void SettingsDialog::saveSettings()
@@ -142,6 +239,27 @@ void SettingsDialog::saveSettings()
     auto pEnableHook = static_cast<DuiLib::CCheckBoxUI*>(m_PaintManager.FindControl(L"EnableHookCheck"));
     if (pEnableHook) {
         m_settings->setBool(L"Hook", L"Enabled", pEnableHook->IsSelected());
+    }
+
+    // Format templates
+    auto pTimeTmpl = static_cast<DuiLib::CEditUI*>(m_PaintManager.FindControl(L"TimeTemplateEdit"));
+    if (pTimeTmpl) {
+        m_settings->setTimeLineTemplate(pTimeTmpl->GetText().GetData());
+    }
+
+    auto pDateTmpl = static_cast<DuiLib::CEditUI*>(m_PaintManager.FindControl(L"DateTemplateEdit"));
+    if (pDateTmpl) {
+        m_settings->setDateLineTemplate(pDateTmpl->GetText().GetData());
+    }
+
+    auto pLunarTmpl = static_cast<DuiLib::CEditUI*>(m_PaintManager.FindControl(L"LunarTemplateEdit"));
+    if (pLunarTmpl) {
+        m_settings->setLunarLineTemplate(pLunarTmpl->GetText().GetData());
+    }
+
+    auto pTooltipTmpl = static_cast<DuiLib::CEditUI*>(m_PaintManager.FindControl(L"TooltipTemplateEdit"));
+    if (pTooltipTmpl) {
+        m_settings->setTooltipTemplate(pTooltipTmpl->GetText().GetData());
     }
 
     if (onSettingsChanged) onSettingsChanged();

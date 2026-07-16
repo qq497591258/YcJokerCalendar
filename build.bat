@@ -11,6 +11,8 @@ REM ========== Config ==========
 set CMAKE_PATH=E:\Qt\Tools\CMake_64\bin\cmake.exe
 set NINJA_PATH=E:\Qt\Tools\Ninja\ninja.exe
 set BUILD_DIR=build-release
+set APP_EXE=YcJokerCalendar.exe
+set INJECTOR_EXE=%BUILD_DIR%\YcJokerInjector.exe
 
 REM ========== Check Environment ==========
 echo [1/4] Checking build environment...
@@ -46,11 +48,55 @@ if not exist "!VSBAT!" (
 call "!VSBAT!" >nul 2>&1
 echo [OK] MSVC environment loaded
 
+REM ========== Pre-build Cleanup ==========
+echo.
+echo [3/5] Stopping running app and unloading hook DLL...
+
+taskkill /f /im %APP_EXE% >nul 2>&1
+
+if exist "%INJECTOR_EXE%" (
+    pushd %BUILD_DIR%
+    set DLL_STILL_INJECTED=
+    for /l %%i in (1,1,8) do (
+        YcJokerInjector.exe uninstall >nul 2>&1
+        set "DLL_STILL_INJECTED="
+        for /f "delims=" %%s in ('YcJokerInjector.exe status ^| findstr /C:"DLL is injected"') do (
+            set "DLL_STILL_INJECTED=1"
+        )
+        if not defined DLL_STILL_INJECTED goto :injector_done
+        timeout /t 1 /nobreak >nul
+    )
+    :injector_done
+    if defined DLL_STILL_INJECTED (
+        echo [WARN] Hook DLL is still loaded; restarting explorer.exe...
+        taskkill /f /im explorer.exe >nul 2>&1
+        start "" explorer.exe
+        timeout /t 3 /nobreak >nul
+        set "DLL_STILL_INJECTED="
+        for /f "delims=" %%s in ('YcJokerInjector.exe status ^| findstr /C:"DLL is injected"') do (
+            set "DLL_STILL_INJECTED=1"
+        )
+    )
+    popd
+    if defined DLL_STILL_INJECTED (
+        echo [ERROR] Hook DLL could not be unloaded from explorer.exe
+        exit /b 1
+    )
+) else (
+    echo [INFO] Injector not found yet, skipping DLL unload
+)
+
+echo [OK] Pre-build cleanup done
+
 REM ========== CMake Configure ==========
 echo.
-echo [3/4] CMake configure...
+echo [4/5] CMake configure...
 
 if exist %BUILD_DIR% rmdir /s /q %BUILD_DIR%
+if exist %BUILD_DIR% (
+    echo [ERROR] Cannot clean %BUILD_DIR%; a build output file is still in use
+    exit /b 1
+)
 mkdir %BUILD_DIR%
 
 "%CMAKE_PATH%" -B %BUILD_DIR% -G "Ninja" -DCMAKE_BUILD_TYPE=Release
@@ -72,10 +118,10 @@ exit /b 1
 
 REM ========== Build ==========
 echo.
-echo [4/4] Building YcJokerCalendar...
+echo [5/5] Building YcJokerCalendar...
 
 cd %BUILD_DIR%
-ninja
+ninja -j 4
 if !ERRORLEVEL! neq 0 goto :build_failed
 cd ..
 echo [OK] Build success
@@ -104,6 +150,4 @@ if exist %BUILD_DIR%\YcJokerCalendar.exe (
     echo.
     echo [ERROR] YcJokerCalendar.exe not found after build
 )
-
-pause
 endlocal

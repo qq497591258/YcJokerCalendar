@@ -98,6 +98,29 @@ bool DatabaseManager::createTables()
         return false;
     }
 
+    const char* createStatutoryHolidaysSql =
+        "CREATE TABLE IF NOT EXISTS statutory_holidays ("
+        "  date INTEGER PRIMARY KEY,"
+        "  name TEXT NOT NULL,"
+        "  is_off_day INTEGER NOT NULL"
+        ")";
+    rc = sqlite3_exec(m_db, createStatutoryHolidaysSql, nullptr, nullptr, &errMsg);
+    if (rc != SQLITE_OK) {
+        sqlite3_free(errMsg);
+        return false;
+    }
+
+    const char* createHolidaySyncYearsSql =
+        "CREATE TABLE IF NOT EXISTS holiday_sync_years ("
+        "  year INTEGER PRIMARY KEY,"
+        "  synced_at TEXT NOT NULL"
+        ")";
+    rc = sqlite3_exec(m_db, createHolidaySyncYearsSql, nullptr, nullptr, &errMsg);
+    if (rc != SQLITE_OK) {
+        sqlite3_free(errMsg);
+        return false;
+    }
+
     return migrate();
 }
 

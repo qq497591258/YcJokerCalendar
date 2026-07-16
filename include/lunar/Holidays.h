@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+class HolidayCache;
+
 struct Holiday {
     std::wstring name;
     int year;
@@ -19,6 +21,8 @@ public:
     static std::vector<Holiday> holidaysForDate(int year, int month, int day);
     static std::vector<Holiday> holidaysForMonth(int year, int month);
     static std::wstring holidayName(int year, int month, int day);
+    // 优先读取加密的 API 缓存；空字符串表示非放假日。
+    static std::wstring statutoryHolidayName(int year, int month, int day);
 
 private:
     static std::vector<Holiday> solarHolidays(int year, int month, int day);

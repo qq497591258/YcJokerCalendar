@@ -180,7 +180,24 @@ static bool UnloadDll(DWORD pid) {
         return true;
     }
 
-    // 打开目标进程
+    std::wstring dllPath = GetDllPath();
+    HMODULE hLocalDll = LoadLibraryExW(dllPath.c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
+    if (!hLocalDll) {
+        wprintf(L"[ERROR] Cannot inspect DLL exports (error %lu)\n", GetLastError());
+        return false;
+    }
+    FARPROC pLocalUnload = GetProcAddress(hLocalDll, "YcJokerHook_Unload");
+    if (!pLocalUnload) {
+        wprintf(L"[ERROR] Safe unload export is missing\n");
+        FreeLibrary(hLocalDll);
+        return false;
+    }
+    const uintptr_t unloadOffset = reinterpret_cast<const BYTE*>(pLocalUnload) -
+                                   reinterpret_cast<const BYTE*>(hLocalDll);
+    FreeLibrary(hLocalDll);
+
+    // 在 DLL 内部执行资源清理和 FreeLibraryAndExitThread，避免外部 FreeLibrary
+    // 在计时器回调、子类化或 MinHook 仍运行时卸载 Explorer 中的代码。
     HANDLE hProcess = OpenProcess(
         PROCESS_CREATE_THREAD | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION,
         FALSE, pid);
@@ -189,24 +206,29 @@ static bool UnloadDll(DWORD pid) {
         return false;
     }
 
-    // 获取 FreeLibrary 地址
-    HMODULE hKernel32 = GetModuleHandleW(L"kernel32.dll");
-    FARPROC pFreeLibrary = GetProcAddress(hKernel32, "FreeLibrary");
+    LPTHREAD_START_ROUTINE pRemoteUnload = reinterpret_cast<LPTHREAD_START_ROUTINE>(
+        reinterpret_cast<BYTE*>(hRemoteDll) + unloadOffset);
+    for (int attempt = 0; attempt < 8 && IsDllInjected(pid); ++attempt) {
+        HANDLE hThread = CreateRemoteThread(hProcess, nullptr, 0,
+            pRemoteUnload, nullptr, 0, nullptr);
+        if (!hThread) {
+            wprintf(L"[ERROR] CreateRemoteThread failed (error %lu)\n", GetLastError());
+            CloseHandle(hProcess);
+            return false;
+        }
 
-    // 创建远程线程调用 FreeLibrary
-    HANDLE hThread = CreateRemoteThread(hProcess, nullptr, 0,
-        (LPTHREAD_START_ROUTINE)pFreeLibrary, hRemoteDll, 0, nullptr);
-    if (!hThread) {
-        wprintf(L"[ERROR] CreateRemoteThread failed (error %lu)\n", GetLastError());
-        CloseHandle(hProcess);
-        return false;
+        DWORD waitResult = WaitForSingleObject(hThread, 15000);
+        DWORD exitCode = 0;
+        GetExitCodeThread(hThread, &exitCode);
+        CloseHandle(hThread);
+        if (waitResult != WAIT_OBJECT_0 || exitCode != 0) {
+            wprintf(L"[ERROR] Safe DLL unload failed (wait=%lu, code=%lu)\n", waitResult, exitCode);
+            CloseHandle(hProcess);
+            return false;
+        }
     }
-
-    WaitForSingleObject(hThread, 5000);
-    CloseHandle(hThread);
     CloseHandle(hProcess);
-
-    return true;
+    return !IsDllInjected(pid);
 }
 
 int wmain(int argc, wchar_t* argv[]) {

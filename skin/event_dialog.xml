@@ -1,82 +1,71 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Window size="360,400" sizebox="4,4,4,4" caption="0,0,360,36"
-        roundcorner="8,8" bkcolor="#FFF8F8F8">
-  <Font id="0" name="Microsoft YaHei UI" size="12" />
-  <Font id="1" name="Microsoft YaHei UI" size="14" bold="true"/>
-  <Font id="3" name="Microsoft YaHei UI" size="10" />
+<Window size="380,440" sizebox="4,4,4,4" caption="0,0,380,40"
+        roundcorner="10,10" bkcolor="#FFFFFFFF">
+  <Font id="0" name="Microsoft YaHei UI" size="13" />
+  <Font id="1" name="Microsoft YaHei UI" size="15" bold="true"/>
+  <Font id="2" name="Microsoft YaHei UI" size="12" />
+  <Font id="3" name="Microsoft YaHei UI" size="11" />
   
-  <VerticalLayout padding="16,12,16,16" bkcolor="#FFF8F8F8">
+  <VerticalLayout padding="0,0,0,0" bkcolor="#FFFFFFFF">
     <!-- 标题栏 -->
-    <HorizontalLayout height="32">
-      <Label name="DialogTitle" font="1" text="编辑事件" textcolor="#FF1A1A1A" />
-      <Button name="CloseBtn" width="28" height="28" text="✕" font="0"
-              align="center" textcolor="#FF999999" hottextcolor="#FFCC4444" />
+    <HorizontalLayout height="40" inset="20,0,16,0">
+      <Label name="EventDialogTitle" font="1" text="编辑事件" textcolor="#FF1A1A1A" padding="0,10,0,0"/>
+      <Button name="CloseBtn" width="32" height="32" text="✕" font="0"
+              align="center" textcolor="#FF999999" hottextcolor="#FFE84040" 
+              pushedtextcolor="#FFCC3333" padding="0,4,0,0"/>
     </HorizontalLayout>
     
-    <!-- 表单 -->
-    <VerticalLayout inset="0,8,0,0">
+    <!-- 分隔线 -->
+    <Control height="1" bkcolor="#FFEAEAEA" />
+    
+    <!-- 内容区 -->
+    <VerticalLayout padding="20,16,20,8">
+      <Label text="标题" font="3" textcolor="#FF999999" />
+      <Edit name="EventTitleEdit" font="0" textcolor="#FF333333" bkcolor="#FFF5F5F5"
+            padding="8,8,8,8" height="32" />
+      
+      <Label text="日期" font="3" textcolor="#FF999999" padding="0,10,0,0" />
       <HorizontalLayout height="32">
-        <Label width="60" text="标题:" font="0" textcolor="#FF666666" align="right" padding="0,6,8,0"/>
-        <Edit name="EventTitle" font="0" textcolor="#FF1A1A1A" bkcolor="#FFE8E8E8" 
-              padding="4,4,4,4" />
+        <Edit name="EventDateEdit" font="0" textcolor="#FF333333" bkcolor="#FFF5F5F5"
+              padding="8,8,8,8" height="32" />
+        <Control width="8" />
+        <Edit name="EventTimeEdit" font="0" textcolor="#FF333333" bkcolor="#FFF5F5F5"
+              padding="8,8,8,8" height="32" width="100" />
       </HorizontalLayout>
       
-      <HorizontalLayout height="32" padding="0,6,0,0">
-        <Label width="60" text="日期:" font="0" textcolor="#FF666666" align="right" padding="0,6,8,0"/>
-        <Edit name="EventDate" font="0" textcolor="#FF1A1A1A" bkcolor="#FFE8E8E8"
-              padding="4,4,4,4" readonly="true" />
-      </HorizontalLayout>
+      <Label text="描述" font="3" textcolor="#FF999999" padding="0,10,0,0" />
+      <RichEdit name="EventDescEdit" font="0" textcolor="#FF333333" bkcolor="#FFF5F5F5"
+                multiline="true" vscrollbar="true" padding="8,8,8,8" height="80" />
       
-      <HorizontalLayout height="32" padding="0,6,0,0">
-        <Label width="60" text="时间:" font="0" textcolor="#FF666666" align="right" padding="0,6,8,0"/>
-        <Edit name="EventTime" font="0" textcolor="#FF1A1A1A" bkcolor="#FFE8E8E8"
-              padding="4,4,4,4" />
-      </HorizontalLayout>
-      
-      <HorizontalLayout height="32" padding="0,6,0,0">
-        <Label width="60" text="提醒:" font="0" textcolor="#FF666666" align="right" padding="0,6,8,0"/>
-        <Combo name="ReminderCombo" font="0" textcolor="#FF1A1A1A" bkcolor="#FFE8E8E8"
-               padding="4,4,4,4" height="28">
-          <ListHeader>
-            <ListHeaderItem text="无" />
-          </ListHeader>
-          <ListElement text="无" data="0" selected="true" />
+      <HorizontalLayout height="36" padding="0,8,0,0">
+        <Label width="60" text="提醒" font="0" textcolor="#FF555555" padding="0,8,0,0"/>
+        <Combo name="EventReminderCombo" font="0" height="30" bkcolor="#FFF5F5F5">
+          <ListElement text="无" data="0" />
           <ListElement text="5分钟前" data="5" />
-          <ListElement text="10分钟前" data="10" />
-          <ListElement text="15分钟前" data="15" />
+          <ListElement text="15分钟前" data="15" selected="true" />
           <ListElement text="30分钟前" data="30" />
           <ListElement text="1小时前" data="60" />
         </Combo>
       </HorizontalLayout>
-      
-      <HorizontalLayout height="32" padding="0,6,0,0">
-        <Label width="60" text="重复:" font="0" textcolor="#FF666666" align="right" padding="0,6,8,0"/>
-        <Combo name="RepeatCombo" font="0" textcolor="#FF1A1A1A" bkcolor="#FFE8E8E8"
-               padding="4,4,4,4" height="28">
-          <ListElement text="不重复" data="none" selected="true" />
-          <ListElement text="每天" data="daily" />
-          <ListElement text="每周" data="weekly" />
-          <ListElement text="每月" data="monthly" />
-          <ListElement text="每年" data="yearly" />
-        </Combo>
-      </HorizontalLayout>
-      
-      <Label text="描述:" font="0" textcolor="#FF666666" padding="0,8,0,4"/>
-      <RichEdit name="EventDesc" font="0" textcolor="#FF1A1A1A" bkcolor="#FFE8E8E8"
-                multiline="true" vscrollbar="true" height="80" padding="4,4,4,4" />
     </VerticalLayout>
     
-    <!-- 按钮 -->
-    <HorizontalLayout height="36" padding="0,12,0,0">
-      <Button name="DeleteBtn" width="60" height="32" text="删除" font="0"
-              align="center" normaltextcolor="#FFCC4444" hottextcolor="#FFAA2222" 
-              visible="false" />
+    <!-- 底部操作按钮 -->
+    <HorizontalLayout height="48" inset="20,0,20,12">
       <Control />
-      <Button name="CancelBtn" width="60" height="32" text="取消" font="0"
-              align="center" normaltextcolor="#FF666666" hottextcolor="#FF333333" />
-      <Control width="8" />
-      <Button name="SaveBtn" width="60" height="32" text="保存" font="0"
-              align="center" normaltextcolor="#FF4488CC" hottextcolor="#FF2266AA" />
+      <Button name="DeleteBtn" width="80" height="34" text="删除" font="0"
+              align="center" normaltextcolor="#FFE84040" hottextcolor="#FFCC3333"
+              bkcolor="#FFFEE8E0" hotbkcolor="#FFFDD8C8"
+              roundcorner="6,6" />
+      <Control width="10" />
+      <Button name="CancelBtn" width="80" height="34" text="取消" font="0"
+              align="center" normaltextcolor="#FF555555" hottextcolor="#FF333333"
+              bkcolor="#FFF0F0F0" hotbkcolor="#FFE8E8E8"
+              roundcorner="6,6" />
+      <Control width="10" />
+      <Button name="SaveBtn" width="80" height="34" text="保存" font="0"
+              align="center" normaltextcolor="#FFFFFFFF" hottextcolor="#FFFFFFFF"
+              bkcolor="#FF4488F0" hotbkcolor="#FF3377E0" pushedbkcolor="#FF2266D0"
+              roundcorner="6,6" />
     </HorizontalLayout>
   </VerticalLayout>
 </Window>

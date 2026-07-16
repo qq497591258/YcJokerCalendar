@@ -3,8 +3,10 @@
 #include "lunar/Holidays.h"
 
 #include <windows.h>
+#include <gdiplus.h>
 #include <cmath>
 #include <algorithm>
+#include <mutex>
 
 // duilib 使用 ARGB (0xAARRGGBB)，GDI 使用 COLORREF (0x00BBGGRR)
 static inline COLORREF ARGB2COLORREF(DWORD argb)
@@ -12,8 +14,77 @@ static inline COLORREF ARGB2COLORREF(DWORD argb)
     return RGB((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
 }
 
+static void EnsureGdiplusStarted()
+{
+    static std::once_flag startupFlag;
+    static ULONG_PTR token = 0;
+    std::call_once(startupFlag, []() {
+        Gdiplus::GdiplusStartupInput startupInput;
+        Gdiplus::GdiplusStartup(&token, &startupInput, nullptr);
+    });
+}
+
+static Gdiplus::Color ARGB2GdiplusColor(DWORD argb)
+{
+    return Gdiplus::Color((argb >> 24) & 0xFF, (argb >> 16) & 0xFF,
+                          (argb >> 8) & 0xFF, argb & 0xFF);
+}
+
+static void DrawAntiAliasedRoundedRect(HDC hDC, const RECT& rect, float cornerRadius,
+                                      DWORD fillColor, DWORD borderColor = 0, float borderWidth = 0.0f)
+{
+    Gdiplus::Graphics graphics(hDC);
+    graphics.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
+    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    graphics.SetCompositingQuality(Gdiplus::CompositingQualityHighQuality);
+
+    const float left = static_cast<float>(rect.left);
+    const float top = static_cast<float>(rect.top);
+    const float width = static_cast<float>(rect.right - rect.left);
+    const float height = static_cast<float>(rect.bottom - rect.top);
+
+    // 日期状态区域是正方形。直接绘制椭圆可避免四段圆弧拼接造成的描边接缝。
+    if (width == height && cornerRadius * 2.0f >= width) {
+        Gdiplus::RectF ellipseRect(left, top, width, height);
+        if ((fillColor >> 24) != 0) {
+            Gdiplus::SolidBrush brush(ARGB2GdiplusColor(fillColor));
+            graphics.FillEllipse(&brush, ellipseRect);
+        }
+        if ((borderColor >> 24) != 0 && borderWidth > 0.0f) {
+            const float inset = borderWidth / 2.0f;
+            ellipseRect.X += inset;
+            ellipseRect.Y += inset;
+            ellipseRect.Width -= borderWidth;
+            ellipseRect.Height -= borderWidth;
+            Gdiplus::Pen pen(ARGB2GdiplusColor(borderColor), borderWidth);
+            graphics.DrawEllipse(&pen, ellipseRect);
+        }
+        return;
+    }
+
+    const float diameter = cornerRadius * 2.0f;
+
+    Gdiplus::GraphicsPath path;
+    path.AddArc(left, top, diameter, diameter, 180.0f, 90.0f);
+    path.AddArc(left + width - diameter, top, diameter, diameter, 270.0f, 90.0f);
+    path.AddArc(left + width - diameter, top + height - diameter, diameter, diameter, 0.0f, 90.0f);
+    path.AddArc(left, top + height - diameter, diameter, diameter, 90.0f, 90.0f);
+    path.CloseFigure();
+
+    if ((fillColor >> 24) != 0) {
+        Gdiplus::SolidBrush brush(ARGB2GdiplusColor(fillColor));
+        graphics.FillPath(&brush, &path);
+    }
+    if ((borderColor >> 24) != 0 && borderWidth > 0.0f) {
+        Gdiplus::Pen pen(ARGB2GdiplusColor(borderColor), borderWidth);
+        graphics.DrawPath(&pen, &path);
+    }
+}
+
 CalendarControl::CalendarControl()
 {
+    EnsureGdiplusStarted();
+
     // 初始化为当前月
     SYSTEMTIME st;
     GetLocalTime(&st);
@@ -77,9 +148,13 @@ SIZE CalendarControl::EstimateSize(SIZE szAvailable)
 bool CalendarControl::DoPaint(HDC hDC, const RECT& rcPaint, CControlUI* pStopControl)
 {
     RECT rc = m_rcItem;
-    m_cellWidth = (rc.right - rc.left) / 7;
 
     if (rc.right <= rc.left || rc.bottom <= rc.top) {
+        return true;
+    }
+
+    m_cellWidth = (rc.right - rc.left) / 7;
+    if (m_cellWidth <= 0 || m_cellHeight <= 0) {
         return true;
     }
 
@@ -94,6 +169,9 @@ void CalendarControl::DoEvent(DuiLib::TEventUI& event)
     if (event.Type == DuiLib::UIEVENT_BUTTONDOWN || event.Type == DuiLib::UIEVENT_DBLCLICK) {
         handleCellClick(event.ptMouse);
     } else if (event.Type == DuiLib::UIEVENT_MOUSEMOVE) {
+        if (m_cellWidth <= 0 || m_cellHeight <= 0) {
+            return;
+        }
         // 更新悬停状态
         POINT pt = event.ptMouse;
         RECT rc = m_rcItem;
@@ -130,21 +208,27 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
 {
     int startY = rect.top + m_headerHeight + m_weekdayHeight;
 
-    HFONT hFontNormal = CreateFontW(16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+    // 日历日期数字：第一个参数是像素高度；同步调整 m_cellHeight 后可避免文字拥挤。
+    HFONT hFontNormal = CreateFontW(22, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
                                      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                      CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei UI");
-    HFONT hFontBold = CreateFontW(16, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+    // 选中日期与普通日期字号一致，仅加粗以保持网格布局稳定。
+    HFONT hFontBold = CreateFontW(22, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
                                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                    CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei UI");
-    HFONT hFontSmall = CreateFontW(10, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+    // 日期格内的农历/节日小字：第一个参数是像素高度。
+    HFONT hFontSmall = CreateFontW(17, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                     CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei UI");
+    HFONT hFontHoliday = CreateFontW(12, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+                                      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                      CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei UI");
 
     for (int row = 0; row < m_rows; row++) {
         for (int col = 0; col < 7; col++) {
             int dy, dm, dd;
             dateForCell(row, col, dy, dm, dd);
-            if (dd == 0) continue;
+            if (dd == 0 || dm != m_displayMonth) continue;
 
             RECT cellRc = cellRect(row, col);
             int cx = (cellRc.left + cellRc.right) / 2;
@@ -156,20 +240,29 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
             SYSTEMTIME st;
             GetLocalTime(&st);
             isToday = (dy == st.wYear && dm == st.wMonth && dd == st.wDay);
-            bool isOtherMonth = (dm != m_displayMonth);
             bool isWeekend = (col >= 5);
+            const std::wstring statutoryHoliday = Holidays::statutoryHolidayName(dy, dm, dd);
+            const bool isStatutoryHoliday = !statutoryHoliday.empty();
 
-            // 绘制选中背景
-            if (isSelected) {
-                HBRUSH br = CreateSolidBrush(ARGB2COLORREF(m_clrSelected));
-                int radius = m_cellHeight / 2 - 4;
-                RECT circleRc = { cx - radius, cy - radius - 4, cx + radius, cy + radius - 4 };
-                FillRect(hDC, &circleRc, br);
-                DeleteObject(br);
-            } else if (isHover && !isOtherMonth) {
-                HBRUSH br = CreateSolidBrush(ARGB2COLORREF(m_clrHover));
-                FillRect(hDC, &cellRc, br);
-                DeleteObject(br);
+            // 日历格的宽高不一定相同；使用短边创建居中的正方形，保证状态背景始终是圆形。
+            const int stateDiameter = (std::min)(cellRc.right - cellRc.left,
+                                                  cellRc.bottom - cellRc.top) - 2;
+            RECT stateRc = {
+                cx - stateDiameter / 2,
+                cy - stateDiameter / 2,
+                cx - stateDiameter / 2 + stateDiameter,
+                cy - stateDiameter / 2 + stateDiameter
+            };
+            const float stateCornerRadius = static_cast<float>(stateDiameter) / 2.0f;
+            if (isToday) {
+                DrawAntiAliasedRoundedRect(hDC, stateRc, stateCornerRadius, m_clrToday);
+            } else if (isSelected) {
+                DrawAntiAliasedRoundedRect(hDC, stateRc, stateCornerRadius,
+                                           0x00000000, 0xFF8B95A1, 2.0f);
+            } else if (isHover) {
+                RECT hoverRc = stateRc;
+                InflateRect(&hoverRc, -1, -1);
+                DrawAntiAliasedRoundedRect(hDC, hoverRc, stateCornerRadius - 1.0f, m_clrHover);
             }
 
             // 绘制日期数字
@@ -179,10 +272,8 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
             HFONT hOldFont = (HFONT)SelectObject(hDC, isSelected ? hFontBold : hFontNormal);
             SetBkMode(hDC, TRANSPARENT);
 
-            if (isSelected) {
+            if (isToday) {
                 SetTextColor(hDC, ARGB2COLORREF(m_clrSelectedText));
-            } else if (isOtherMonth) {
-                SetTextColor(hDC, ARGB2COLORREF(m_clrTextOther));
             } else if (isWeekend) {
                 SetTextColor(hDC, ARGB2COLORREF(m_clrTextWeekend));
             } else {
@@ -190,11 +281,11 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
             }
 
             RECT textRc = cellRc;
-            textRc.bottom -= 8;  // 留空间给农历
+            textRc.bottom -= 12;
             DrawTextW(hDC, dayText, -1, &textRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             // 绘制农历小字
-            if (!isOtherMonth) {
+            {
                 auto lunar = LunarConverter::solarToLunar(dy, dm, dd);
                 std::wstring lunarText = LunarConverter::lunarDayString(lunar.day);
                 // 如果是初一，显示月名
@@ -204,23 +295,26 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
 
                 // 检查节日
                 auto holidayName = Holidays::holidayName(dy, dm, dd);
-                if (!holidayName.empty()) {
+                if (isStatutoryHoliday) {
+                    lunarText = statutoryHoliday;
+                } else if (!holidayName.empty()) {
                     lunarText = holidayName;
                 }
 
                 SelectObject(hDC, hFontSmall);
-                SetTextColor(hDC, isSelected ? ARGB2COLORREF(0xFFCCCCCC) : ARGB2COLORREF(0xFF888888));
+                DWORD lunarColor = holidayName.empty() ? 0xFF8B95A1 : 0xFF3D8FEF;
+                SetTextColor(hDC, isToday ? ARGB2COLORREF(0xFFFFFFFF) : ARGB2COLORREF(lunarColor));
                 RECT lunarRc = cellRc;
-                lunarRc.top = cy + 6;
+                lunarRc.top = cy + 2;
                 DrawTextW(hDC, lunarText.c_str(), -1, &lunarRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             }
 
-            // 今天标记
-            if (isToday && !isSelected) {
-                HBRUSH br = CreateSolidBrush(ARGB2COLORREF(m_clrToday));
-                RECT dotRc = { cx - 2, cellRc.bottom - 6, cx + 2, cellRc.bottom - 2 };
-                FillRect(hDC, &dotRc, br);
-                DeleteObject(br);
+            // 法定放假日角标：今天保持白色，其他日期使用红色“休”字便于扫描。
+            if (isStatutoryHoliday) {
+                SelectObject(hDC, hFontHoliday);
+                SetTextColor(hDC, isToday ? RGB(255, 255, 255) : RGB(226, 85, 95));
+                RECT holidayRc = {cellRc.right - 18, cellRc.top + 1, cellRc.right - 1, cellRc.top + 17};
+                DrawTextW(hDC, L"休", -1, &holidayRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             }
 
             SelectObject(hDC, hOldFont);
@@ -230,6 +324,7 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
     DeleteObject(hFontNormal);
     DeleteObject(hFontBold);
     DeleteObject(hFontSmall);
+    DeleteObject(hFontHoliday);
 }
 
 void CalendarControl::drawTodayButton(HDC hDC, const RECT& rect)
@@ -253,20 +348,13 @@ int CalendarControl::columnForDay(int dayOfWeek) const
 void CalendarControl::dateForCell(int row, int col, int& outYear, int& outMonth, int& outDay) const
 {
     // 计算当月第一天是星期几
-    SYSTEMTIME firstDay = {};
-    firstDay.wYear = m_displayYear;
-    firstDay.wMonth = m_displayMonth;
-    firstDay.wDay = 1;
-    SYSTEMTIME result;
-    SystemTimeToVariantTime(&firstDay, (double*)&result);
-
-    // 用简单方法计算星期几
+    // 用 Zeller 公式计算星期几
     // Zeller 公式
     int y = m_displayYear;
     int m = m_displayMonth;
     if (m < 3) { m += 12; y--; }
     int w = (1 + 2 * m + 3 * (m + 1) / 5 + y + y / 4 - y / 100 + y / 400) % 7;
-    // w: 0=Sunday, 1=Monday, ..., 6=Saturday
+    // w: 0=Monday, 1=Tuesday, ..., 6=Sunday
     int firstDayOfWeek = w + 1; // 转为 1=Monday...7=Sunday
     if (firstDayOfWeek > 7) firstDayOfWeek -= 7;
 
@@ -318,6 +406,10 @@ RECT CalendarControl::cellRect(int row, int col) const
 
 void CalendarControl::handleCellClick(POINT pt)
 {
+    if (m_cellWidth <= 0 || m_cellHeight <= 0) {
+        return;
+    }
+
     RECT rc = m_rcItem;
     int startY = rc.top + m_headerHeight + m_weekdayHeight;
     int row = (pt.y - startY) / m_cellHeight;

@@ -25,11 +25,13 @@ public:
     void setToolTip(const std::wstring& tip);
     void handleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam);
     void showContextMenu();
+    void showContextMenu(HWND foregroundHwnd);
 
     std::function<void()> onShowClicked;
     std::function<void()> onSettingsClicked;
     std::function<void()> onAboutClicked;
     std::function<void()> onExitClicked;
+    std::function<void(bool active)> onMenuActiveChanged;
 
 private:
     HWND m_hwndOwner = nullptr;

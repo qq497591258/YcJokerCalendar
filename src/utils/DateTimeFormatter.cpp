@@ -76,6 +76,7 @@ std::wstring DateTimeFormatter::format(const std::wstring& templateStr,
         vars[L"农历月"] = LunarConverter::lunarMonthString(lunar.month);
         vars[L"农历日"] = LunarConverter::lunarDayString(lunar.day);
         vars[L"农历"] = LunarConverter::lunarDateString(lunar);
+        vars[L"lunar_date"] = vars[L"农历"];
         if (lunar.isLeapMonth) {
             vars[L"农历月"] = L"闰" + vars[L"农历月"];
         }

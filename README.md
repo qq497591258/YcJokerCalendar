@@ -1,235 +1,146 @@
-# YC知岁日历 (YcJokerCalendar)
+# YC知岁日历
 
-> 一款 Windows 桌面日历应用 — 替代 Windows 右下角系统时钟与日历
+YC知岁日历是一个 Windows 桌面日历。它提供月历、农历、节假日、日程和便签，并可选地通过 Hook 自定义任务栏右下角时钟的显示格式。
 
-<p align="center">
-  <strong>YC知岁日历</strong> — 知岁月之流转，岁岁皆可知
-</p>
+## 功能
 
----
+- 月历视图：支持按月浏览、年份和月份两级选择、返回今天以及前后翻月。
+- 日期信息：显示农历、节气、传统节日和法定节假日；法定休息日显示“休”标记。
+- 日程与便签：按日期保存日程、提醒和便签内容。
+- 格式模板：可配置日历顶部与任务栏时钟的时间、日期、农历文本。
+- 系统集成：支持全局热键、开机自启、托盘菜单和任务栏时钟区域点击。
+- 任务栏时钟 Hook：可将 `YcJokerHook.dll` 注入 `explorer.exe`，替换时钟文本格式；退出时协作卸载 Hook，尽量恢复 Explorer 原有状态。
+- 本地数据：使用 SQLite 数据库保存日程、便签和节假日缓存；支持 ICS 导入和导出。
 
-## ✨ 功能特性
+## 运行环境
 
-### 🕐 任务栏时钟替换
-- **Hook 注入**：自动替换 Windows 任务栏右下角时钟显示
-- **自定义模板**：支持 `%variable%` 模板语法，自由定义时间/日期/农历显示格式
-- **左键弹出日历**：左键点击任务栏时钟区域弹出日历主界面
-- **右键弹出菜单**：右键点击任务栏时钟区域弹出托盘菜单
-- **退出自动还原**：退出程序时自动卸载 Hook，恢复系统时钟样式
-- **强制秒级刷新**：可选开启每秒刷新时钟显示
+- Windows 10 或 Windows 11，64 位。
+- Visual Studio Build Tools 2022，安装“使用 C++ 的桌面开发”工作负载。
+- CMake 3.20 或更高版本。
+- Ninja。
 
-### 📅 日历功能
-- 月历网格视图 + 日期导航
-- 农历 / 节气 / 传统节日显示
-- 事件管理（增删改查 + 重复事件）
-- 事件提醒 + 系统通知
-- 每日便签 + 自动保存
+项目使用 C++17、Win32 API、DuiLib、SQLite3 和 MinHook。所有主程序第三方源码位于 `3rdparty/`，构建和运行主程序不需要安装 Qt。
 
-### 🖥️ 系统集成
-- 系统托盘集成，最小化到托盘
-- 全局热键呼出（默认 Win+C）
-- 开机自启动
-- 深色 / 浅色主题 + Windows 11 风格
+> `tests/` 仍保留旧的 Qt 测试配置，当前不属于主程序构建流程；若要单独维护这些测试，需要额外安装 Qt 6 并完成测试代码迁移。
 
-### ☁️ 数据同步
-- ICS 日历文件导入导出
-- SQLite 本地存储
+## 构建
 
----
+在项目根目录运行：
 
-## 🎯 模板变量
-
-任务栏时钟显示支持以下模板变量（灵感来自 Windhawk Taskbar Clock Customization）：
-
-| 变量 | 说明 | 示例 |
-|------|------|------|
-| `%time%` | 24小时制时间 | `14:30` |
-| `%time12%` | 12小时制时间 | `2:30 PM` |
-| `%time_h%` | 小时（补零） | `14` |
-| `%time_m%` | 分钟（补零） | `30` |
-| `%time_s%` | 秒（补零） | `45` |
-| `%date%` | 完整日期 | `2024年6月24日` |
-| `%date_short%` | 短日期 | `6/24` |
-| `%date_iso%` | ISO 日期 | `2024-06-24` |
-| `%year%` | 年 | `2024` |
-| `%month%` / `%month_padded%` | 月 | `6` / `06` |
-| `%day%` / `%day_padded%` | 日 | `24` / `24` |
-| `%weekday%` | 星期 | `周一` |
-| `%weekday_num%` | 星期数字（1-7） | `1` |
-| `%lunar_date%` | 农历完整日期 | `甲辰年 五月十九` |
-| `%lunar_year%` | 农历年 | `甲辰年` |
-| `%lunar_month%` | 农历月 | `五月` |
-| `%lunar_day%` | 农历日 | `十九` |
-| `%lunar_zodiac%` | 生肖 | `龙` |
-| `%newline%` / `%n%` | 换行 | — |
-
-**默认模板示例**：
-- 时间行：`%time%`
-- 日期行：`%date% %weekday%`
-- 农历行：`%lunar_date%`
-
----
-
-## 🛠️ 技术栈
-
-| 技术 | 说明 |
-|------|------|
-| **语言** | C++17 |
-| **框架** | Qt 6 (Widgets, Network, Sql) |
-| **构建** | CMake 3.20+ |
-| **数据库** | SQLite |
-| **Hook** | MinHook (API Hook) + SetWindowSubclass (窗口子类化) |
-| **平台** | Windows 10/11 |
-
----
-
-## 📦 构建说明
-
-### 前置条件
-
-- CMake 3.20+
-- Qt 6.x（Widgets, Network, Sql 模块）
-- Visual Studio 2019+ Build Tools（MSVC 编译器）
-- C++17 编译器
-
-### 快速构建
-
-```bash
-# 使用构建脚本（推荐）
+```bat
 build.bat
-
-# 或手动构建
-cmake -B build -DCMAKE_PREFIX_PATH=<Qt6安装路径> -G Ninja
-cmake --build build --config Release
 ```
 
-### 运行
+构建脚本会：
 
-```bash
-./build/YcJokerCalendar.exe
+1. 检查 CMake 并配置 MSVC 环境。
+2. 停止正在运行的日历程序，并尝试安全卸载旧 Hook DLL。
+3. 删除并重新创建 `build-release/`。
+4. 使用 CMake 和 Ninja 配置、编译项目。
+5. 输出以下主要文件：
+
+```text
+build-release/
+  YcJokerCalendar.exe
+  YcJokerHook.dll
+  YcJokerInjector.exe
+  skin/
 ```
 
----
+也可以在已配置 MSVC 环境的命令行中手动构建：
 
-## 📁 项目结构
-
-```
-YcJokerCalendar/
-├── CMakeLists.txt              # CMake 构建配置
-├── README.md                   # 项目说明
-├── BUILD_GUIDE.md              # 详细构建指南
-├── build.bat                   # 一键构建脚本
-├── setup_env.bat               # 环境安装助手
-├── installer.nsi               # NSIS 安装脚本
-├── include/                    # 头文件
-│   ├── core/                   # 核心逻辑（AppCore, Settings, Reminder）
-│   ├── ui/                     # UI 组件（MainWindow, Calendar, Dialog）
-│   ├── models/                 # 数据模型（CalendarModel, Event）
-│   ├── database/               # 数据库层（DatabaseManager, EventDao）
-│   ├── lunar/                  # 农历算法（LunarConverter, SolarTerms, Holidays）
-│   ├── utils/                  # 工具类（HookManager, AutoStart, GlobalHotkey）
-│   └── sync/                   # 同步模块（IcsParser, IcsExporter, SyncManager）
-├── src/                        # 源文件
-│   ├── main.cpp                # 程序入口
-│   ├── core/                   # 核心逻辑实现
-│   ├── ui/                     # UI 实现
-│   ├── models/                 # 模型实现
-│   ├── database/               # 数据库实现
-│   ├── lunar/                  # 农历算法实现
-│   ├── utils/                  # 工具实现
-│   └── sync/                   # 同步实现
-├── hook/                       # Hook DLL + 注入器
-│   ├── YcJokerHook.h            # Hook 共享头文件（共享内存结构、命名事件定义）
-│   ├── YcJokerHook.cpp          # Hook DLL 实现（API Hook + 时钟窗口子类化）
-│   └── YcJokerInjector.cpp      # DLL 注入器（注入/卸载 explorer.exe）
-├── 3rdparty/                   # 第三方库
-│   └── minhook/                # MinHook（API Hook 框架）
-├── resources/                  # 资源文件
-│   ├── app.rc                  # Windows 版本信息
-│   ├── version.h.in            # 版本号模板
-│   ├── icons/                  # 图标
-│   ├── qss/                    # 样式表（dark.qss, light.qss）
-│   └── sounds/                 # 提示音
-├── translations/               # 国际化
-└── tests/                      # 单元测试
+```bat
+cmake -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-release
 ```
 
----
+运行主程序：
 
-## ⌨️ 快捷键
-
-| 快捷键 | 功能 |
-|--------|------|
-| Win+C | 显示/隐藏日历 |
-| ←/→ | 前一天/后一天 |
-| ↑/↓ | 前一周/后一周 |
-| Home | 回到今天 |
-| PgUp/PgDn | 上月/下月 |
-
----
-
-## 🔧 系统时钟 Hook 工作原理
-
-```mermaid
-sequenceDiagram
-    participant App as YcJokerCalendar
-    participant SM as 共享内存
-    participant DLL as YcJokerHook.dll
-    participant TB as 任务栏时钟
-
-    App->>SM: 创建共享内存，写入模板配置
-    App->>DLL: 通过注入器注入到 explorer.exe
-    DLL->>TB: Hook GetTimeFormatEx/GetDateFormatEx
-    DLL->>TB: SetWinEventHook 监控日历弹窗
-    TB->>DLL: 时钟刷新时调用 Hook 函数
-    DLL->>SM: 读取模板配置
-    DLL->>TB: 返回自定义格式字符串
-
-    Note over TB,DLL: 左键点击时钟
-    TB->>DLL: Windows 日历弹窗出现
-    DLL->>DLL: 检测 Xaml_WindowedPopupClass SHOW
-    DLL->>DLL: 关闭日历弹窗 (ESC)
-    DLL->>App: SetEvent(YcJokerClockClicked)
-    App->>App: 检查 WH_MOUSE_LL 右键标志
-    App->>App: 无右键 → 弹出日历主窗口
-
-    Note over TB,DLL: 右键点击时钟
-    TB->>DLL: Windows 日历弹窗出现
-    DLL->>App: SetEvent(YcJokerClockClicked)
-    App->>App: WH_MOUSE_LL 检测到右键
-    App->>App: 弹出右键菜单
-
-    Note over App,DLL: 退出程序
-    App->>SM: 清除 ENABLED 标志（恢复系统样式）
-    App->>DLL: 卸载 Hook DLL
-    TB->>TB: 恢复系统默认时钟显示
+```bat
+build-release\YcJokerCalendar.exe
 ```
 
----
+`build.bat` 在 Hook DLL 无法卸载时可能重启 Explorer，以释放被加载的 DLL；执行前请保存正在进行的文件操作。
 
-## 📋 版本
+## 使用
 
-- **v0.2.0** — 功能增强
-  - 左键/右键点击时钟区分（左键弹出日历，右键弹出菜单）
-  - 退出时自动还原系统时钟样式
-  - 设置面板分页签展示（日历/外观/系统/提醒/格式/Hook）
-- **v0.1.0** — 初始版本
-  - 月历视图 + 农历/节气/节日
-  - 事件管理 + 提醒
-  - 系统托盘 + 全局热键
-  - 任务栏时钟 Hook 替换
-  - 点击时钟弹出日历
-  - ICS 导入导出
-  - 深色/浅色主题
+### 日历
 
----
+- 点击月份标题进入月份选择。
+- 在月份选择中再次点击年份标题进入年份选择。
+- 年份选择页左右箭头每次翻动 12 年；选定年份后回到月份选择，选定月份后显示对应月历。
+- 今天使用蓝色圆形背景；选择其他日期时使用灰色圆形描边。
 
-## 📄 许可证
+### 热键和设置
 
-MIT License
+- 默认全局热键：`Ctrl+Alt+D`。
+- 可在设置中配置每周起始日、农历和节假日显示、开机自启、热键、日期格式和 Hook 行为。
 
----
+### 任务栏 Hook
 
-<p align="center">
-  Made with ❤️ by <a href="https://github.com/YcJoker">YcJoker</a>
-</p>
+主程序启动时会尝试将 Hook DLL 注入 `explorer.exe`。权限不足导致的注入失败是非致命的：日历主功能仍可使用，但任务栏时钟文本替换可能不可用。
+
+`YcJokerInjector.exe` 位于构建输出目录，可手动管理 Hook：
+
+```bat
+cd build-release
+YcJokerInjector.exe status
+YcJokerInjector.exe install
+YcJokerInjector.exe uninstall
+```
+
+注入或卸载 Explorer 中的 DLL 通常需要管理员权限。
+
+## 节假日数据
+
+法定节假日通过 `https://api.jiejiariapi.com/v1/holidays/{year}` 获取并缓存在 SQLite 中。
+
+- 启动时校验当年数据；12 月额外校验下一年数据。
+- 另行补齐 2007 年起至上一年的缺失历史数据。
+- 已同步年份记录在数据库中，不会重复下载。
+- 无网络、服务端错误或接口限流时，本轮更新会停止，不影响本地日历和已缓存数据。
+
+## 数据文件
+
+运行后，主程序同目录会生成：
+
+```text
+settings.ini       # 用户设置
+ycjoker.db         # SQLite 数据库
+ycjoker.db-wal     # SQLite WAL 日志（运行期间可能存在）
+ycjoker.db-shm     # SQLite 共享内存文件（运行期间可能存在）
+```
+
+备份数据时，请先退出程序，再同时备份 `settings.ini`、`ycjoker.db`、`ycjoker.db-wal` 和 `ycjoker.db-shm`（若后两者存在）。
+
+## 格式变量
+
+设置中的格式模板支持以下变量：
+
+| 变量 | 含义 |
+| --- | --- |
+| `%时间%` | `HH:MM` 时间 |
+| `%时间秒%` | `HH:MM:SS` 时间 |
+| `%时%` / `%时2%` | 小时 / 补零小时 |
+| `%分%` / `%分2%` | 分钟 / 补零分钟 |
+| `%日期%` | `YYYY年M月D日` |
+| `%年%`、`%月%`、`%月2%`、`%日%`、`%日2%` | 日期组成部分 |
+| `%星期%` | 星期文本 |
+| `%农历%`、`%农历年%`、`%农历月%`、`%农历日%` | 农历信息 |
+| `%生肖%` | 生肖 |
+| `%节气%` | 当天节气，无节气时为空 |
+| `%节日%` | 当天节日，无节日时为空 |
+
+## 项目结构
+
+```text
+WinCal/
+  src/                 # 主程序实现
+  include/             # 主程序头文件
+  hook/                # Explorer Hook DLL 与注入器
+  skin/                # DuiLib XML 界面定义
+  resources/           # 图标、版本资源和可选资源
+  3rdparty/            # DuiLib、MinHook、SQLite3 源码
+  build.bat            # 一键 Release 构建
+  BUILD_GUIDE.md       # 构建环境说明
+```

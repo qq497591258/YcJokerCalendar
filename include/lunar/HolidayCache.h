@@ -25,6 +25,7 @@ private:
     bool downloadYear(int year);
     bool isYearDownloaded(int year) const;
     void refreshRequiredYears();
+    void refreshHistoricalYears();
     void removeLegacyEncryptedCache() const;
 
     mutable std::mutex m_mutex;

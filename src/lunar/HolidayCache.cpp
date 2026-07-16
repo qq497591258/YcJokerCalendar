@@ -14,6 +14,7 @@
 namespace {
 
 constexpr wchar_t kApiHost[] = L"api.jiejiariapi.com";
+constexpr int kFirstHistoricalHolidayYear = 2007;
 std::wstring Utf8ToWide(const std::string& text)
 {
     if (text.empty()) return L"";
@@ -109,7 +110,10 @@ void HolidayCache::initialize()
     if (m_initialized) return;
     m_initialized = true;
     removeLegacyEncryptedCache();
-    std::thread(&HolidayCache::refreshRequiredYears, this).detach();
+    std::thread([this]() {
+        refreshRequiredYears();
+        refreshHistoricalYears();
+    }).detach();
 }
 
 StatutoryHolidayInfo HolidayCache::holidayForDate(int year, int month, int day) const
@@ -215,3 +219,17 @@ void HolidayCache::refreshRequiredYears()
         downloadYear(now.wYear + 1);
     }
 }
+
+void HolidayCache::refreshHistoricalYears()
+{
+    SYSTEMTIME now = {};
+    GetLocalTime(&now);
+
+    for (int year = kFirstHistoricalHolidayYear; year < now.wYear; ++year) {
+        if (isYearDownloaded(year)) continue;
+        if (!downloadYear(year)) break;
+
+        // 历史补齐仅在首次缺失时运行，间隔请求以减少触发服务端限流的概率。
+        Sleep(300);
+    }
+    }

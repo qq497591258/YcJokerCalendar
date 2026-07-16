@@ -42,5 +42,13 @@ Thumbs.db
 *.bak
 *~
 ai-tmp/
+
+# 调试与构建生成物
+*.obj
+*.log
+/sc*.png
+/screenshot*.png
+/clock_screenshot.png
+/taskbar.png
 reference/
 build-release/

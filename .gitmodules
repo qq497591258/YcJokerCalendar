@@ -1,0 +1,6 @@
+[submodule "duilib"]
+	path = 3rdparty/duilib
+	url = https://github.com/qq497591258/duilib.git
+[submodule "minhook"]
+	path = 3rdparty/minhook
+	url = https://github.com/TsudaKageyu/minhook.git

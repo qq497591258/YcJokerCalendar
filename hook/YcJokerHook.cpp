@@ -144,6 +144,10 @@ static volatile bool g_pipeThreadRunning = false;
 static volatile DWORD g_lastClickEventTick = 0;
 #define CLICK_DEBOUNCE_MS 150
 
+// 系统日历/通知面板仅作为时钟左键的兜底确认，不能独立触发日历。
+static volatile DWORD g_lastClockLeftClickTick = 0;
+#define CALENDAR_POPUP_CONFIRM_WINDOW_MS 1000
+
 // 日历弹窗检测状态
 static volatile bool g_calendarPopupDetected = false;
 static HWND g_hLastCalendarPopup = nullptr;
@@ -273,6 +277,9 @@ static void NotifyClockClick(DWORD msgType, POINT pt = {}) {
         return;
     }
     g_lastClickEventTick = now;
+    if (msgType == YCJOKER_MSG_LEFT_CLICK) {
+        g_lastClockLeftClickTick = now;
+    }
     
     WCHAR dbg[256];
     swprintf_s(dbg, L"[NotifyClockClick] type=%lu pt=(%d,%d) event=%p sema=%p pipe=%d\n",
@@ -1122,7 +1129,12 @@ static VOID CALLBACK CalendarCheckTimerProc(HWND hwnd, UINT uMsg, UINT_PTR idEve
 
     bool isVisible = IsCalendarPopupVisible();
     
-    if (isVisible && !g_calendarPopupDetected) {
+    DWORD now = GetTickCount();
+    bool followsClockLeftClick =
+        g_lastClockLeftClickTick != 0 &&
+        now - g_lastClockLeftClickTick <= CALENDAR_POPUP_CONFIRM_WINDOW_MS;
+
+    if (isVisible && !g_calendarPopupDetected && followsClockLeftClick) {
         DebugLog(L"[CalendarCheck] Calendar popup appeared\n");
         g_calendarPopupDetected = true;
         

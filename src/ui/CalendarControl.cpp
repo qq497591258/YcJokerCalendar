@@ -244,7 +244,7 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
             const std::wstring statutoryHoliday = Holidays::statutoryHolidayName(dy, dm, dd);
             const bool isStatutoryHoliday = !statutoryHoliday.empty();
 
-            // 日历格的宽高不一定相同；使用短边创建居中的正方形，保证状态背景始终是圆形。
+            // 日历格的宽高不一定相同；使用短边创建居中的圆角正方形状态背景。
             const int stateDiameter = (std::min)(cellRc.right - cellRc.left,
                                                   cellRc.bottom - cellRc.top) - 2;
             RECT stateRc = {
@@ -253,7 +253,7 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
                 cx - stateDiameter / 2 + stateDiameter,
                 cy - stateDiameter / 2 + stateDiameter
             };
-            const float stateCornerRadius = static_cast<float>(stateDiameter) / 2.0f;
+            const float stateCornerRadius = (std::min)(10.0f, static_cast<float>(stateDiameter) / 4.0f);
             if (isToday) {
                 DrawAntiAliasedRoundedRect(hDC, stateRc, stateCornerRadius, m_clrToday);
             } else if (isSelected) {

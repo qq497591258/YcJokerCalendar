@@ -25,6 +25,14 @@ YC知岁日历是一个 Windows 桌面日历。它提供月历、农历、节假
 
 ## 构建
 
+首次克隆仓库时，请同时获取第三方子模块：
+
+```bat
+git clone --recurse-submodules https://github.com/qq497591258/YcJokerCalendar.git
+```
+
+若已完成普通克隆，请在项目根目录执行 `git submodule update --init --recursive`。
+
 在项目根目录运行：
 
 ```bat

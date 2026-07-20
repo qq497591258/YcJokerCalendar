@@ -119,6 +119,8 @@ LRESULT CALLBACK AppCore::MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM
             EndMenu();
             if (wParam == WM_LBUTTONDOWN) {
                 PostMessageW(hWnd, WM_USER + 100, 0, 0);
+            } else if (wParam == WM_RBUTTONDOWN) {
+                PostMessageW(hWnd, WM_USER + 101, 0, 0);
             }
             return 0;
         }
@@ -128,7 +130,7 @@ LRESULT CALLBACK AppCore::MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM
             ULONGLONG now = GetTickCount64();
             if (now - lastLeftClickTick < 120) return 0;
             lastLeftClickTick = now;
-            AppLog("[MsgWndProc] Clock left click (from WH_MOUSE_LL)");
+            AppLog("[MsgWndProc] Clock left click received");
             if (s_instance->m_hookManager && s_instance->m_hookManager->onClockClicked) {
                 s_instance->m_hookManager->onClockClicked();
             }
@@ -138,7 +140,7 @@ LRESULT CALLBACK AppCore::MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM
             ULONGLONG now = GetTickCount64();
             if (now - lastRightClickTick < 120) return 0;
             lastRightClickTick = now;
-            AppLog("[MsgWndProc] Clock right click (from WH_MOUSE_LL)");
+            AppLog("[MsgWndProc] Clock right click received");
             if (s_instance->m_hookManager && s_instance->m_hookManager->onClockRightClicked) {
                 s_instance->m_hookManager->onClockRightClicked();
             }

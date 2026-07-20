@@ -21,6 +21,8 @@ YC知岁日历是一个 Windows 桌面日历。它提供月历、农历、节假
 
 项目使用 C++17、Win32 API、DuiLib、SQLite3 和 MinHook。所有主程序第三方源码位于 `3rdparty/`，构建和运行主程序不需要安装 Qt。
 
+构建结果会包含预置的 `ycjoker.db`，内含 2007 至 2026 年中国法定节假日和调休工作日数据；程序仍会在后台更新当年及未来年度的安排。基础数据来自 [holiday-cn](https://github.com/NateScarlet/holiday-cn)（MIT License），许可证副本位于 `resources/holiday_data/LICENSE.holiday-cn.txt`。
+
 > `tests/` 仍保留旧的 Qt 测试配置，当前不属于主程序构建流程；若要单独维护这些测试，需要额外安装 Qt 6 并完成测试代码迁移。
 
 ## 构建

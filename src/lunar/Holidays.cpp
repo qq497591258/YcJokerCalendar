@@ -2,6 +2,25 @@
 #include "lunar/HolidayCache.h"
 #include "lunar/LunarConverter.h"
 
+#include <windows.h>
+
+namespace {
+
+std::wstring separateHolidayNames(std::wstring names)
+{
+    std::wstring result;
+    for (const wchar_t character : names) {
+        if (character == L'、' || character == L'，' || character == L',') {
+            result += L"\r\n";
+        } else {
+            result += character;
+        }
+    }
+    return result;
+}
+
+} // namespace
+
 std::vector<Holiday> Holidays::holidaysForDate(int year, int month, int day)
 {
     std::vector<Holiday> result;
@@ -37,14 +56,20 @@ std::wstring Holidays::holidayName(int year, int month, int day)
 {
     auto holidays = holidaysForDate(year, month, day);
     if (holidays.empty()) return L"";
-    return holidays[0].name;
+
+    std::wstring names;
+    for (const auto& holiday : holidays) {
+        if (!names.empty()) names += L"\r\n";
+        names += holiday.name;
+    }
+    return names;
 }
 
 std::wstring Holidays::statutoryHolidayName(int year, int month, int day)
 {
     const StatutoryHolidayInfo cachedHoliday = HolidayCache::instance().holidayForDate(year, month, day);
     if (cachedHoliday.isKnown) {
-        return cachedHoliday.isOffDay ? cachedHoliday.name : L"";
+        return cachedHoliday.isOffDay ? separateHolidayNames(cachedHoliday.name) : L"";
     }
 
     // 网络缓存首次建立前的离线后备，确保 2026 年仍可正确显示。
@@ -73,6 +98,35 @@ std::wstring Holidays::statutoryHolidayName(int year, int month, int day)
         }
     }
     return L"";
+}
+
+bool Holidays::isStatutoryHolidayStart(int year, int month, int day)
+{
+    const std::wstring holidayName = statutoryHolidayName(year, month, day);
+    if (holidayName.empty()) return false;
+
+    SYSTEMTIME current = {};
+    current.wYear = static_cast<WORD>(year);
+    current.wMonth = static_cast<WORD>(month);
+    current.wDay = static_cast<WORD>(day);
+
+    FILETIME currentFileTime = {};
+    if (!SystemTimeToFileTime(&current, &currentFileTime)) return true;
+
+    ULARGE_INTEGER timestamp = {};
+    timestamp.LowPart = currentFileTime.dwLowDateTime;
+    timestamp.HighPart = currentFileTime.dwHighDateTime;
+    constexpr ULONGLONG kTicksPerDay = 24ULL * 60 * 60 * 10000000ULL;
+    if (timestamp.QuadPart < kTicksPerDay) return true;
+    timestamp.QuadPart -= kTicksPerDay;
+
+    FILETIME previousFileTime = {};
+    previousFileTime.dwLowDateTime = timestamp.LowPart;
+    previousFileTime.dwHighDateTime = timestamp.HighPart;
+    SYSTEMTIME previous = {};
+    if (!FileTimeToSystemTime(&previousFileTime, &previous)) return true;
+
+    return holidayName != statutoryHolidayName(previous.wYear, previous.wMonth, previous.wDay);
 }
 
 std::vector<Holiday> Holidays::solarHolidays(int year, int month, int day)

@@ -101,6 +101,11 @@ bool HookManager::isMenuActive() const
     return m_menuActive;
 }
 
+bool HookManager::isClockAreaRefreshRunning() const
+{
+    return m_clockAreaRunning;
+}
+
 bool HookManager::inject()
 {
     if (m_injected) return true;
@@ -356,7 +361,20 @@ void HookManager::stopEventListener()
 // 枚举任务栏子窗口，查找时钟区域
 struct EnumClockData { RECT bestRect; bool found; };
 static RECT g_uiaClockRect = {};
-static bool g_hasUiaClockRect = false;
+static std::atomic<LONG> g_uiaClockLeft{0};
+static std::atomic<LONG> g_uiaClockTop{0};
+static std::atomic<LONG> g_uiaClockRight{0};
+static std::atomic<LONG> g_uiaClockBottom{0};
+static std::atomic<bool> g_hasUiaClockRect{false};
+
+static void PublishClockArea(const RECT& rect) {
+    g_uiaClockLeft.store(rect.left, std::memory_order_relaxed);
+    g_uiaClockTop.store(rect.top, std::memory_order_relaxed);
+    g_uiaClockRight.store(rect.right, std::memory_order_relaxed);
+    g_uiaClockBottom.store(rect.bottom, std::memory_order_relaxed);
+    g_uiaClockRect = rect;
+    g_hasUiaClockRect.store(true, std::memory_order_release);
+}
 
 static bool RefreshClockAreaFromUia(IUIAutomation* automation) {
     if (!automation) return false;
@@ -403,8 +421,7 @@ static bool RefreshClockAreaFromUia(IUIAutomation* automation) {
         icon->Release();
 
         if (isClock && hasRect && rect.right > rect.left && rect.bottom > rect.top) {
-            g_uiaClockRect = rect;
-            g_hasUiaClockRect = true;
+            PublishClockArea(rect);
             icons->Release();
             return true;
         }
@@ -499,16 +516,13 @@ static bool GetClockAreaRect(RECT* pRect) {
 }
 
 static bool IsPointInClockArea(int x, int y) {
-    return g_hasUiaClockRect &&
-           x >= g_uiaClockRect.left && x < g_uiaClockRect.right &&
-           y >= g_uiaClockRect.top && y < g_uiaClockRect.bottom;
-}
+    if (!g_hasUiaClockRect.load(std::memory_order_acquire)) return false;
 
-static bool IsPointInPopupMenu(POINT point) {
-    HWND menuWindow = WindowFromPoint(point);
-    wchar_t className[16] = {};
-    return menuWindow && GetClassNameW(menuWindow, className, _countof(className)) &&
-           wcscmp(className, L"#32768") == 0;
+    const LONG left = g_uiaClockLeft.load(std::memory_order_relaxed);
+    const LONG top = g_uiaClockTop.load(std::memory_order_relaxed);
+    const LONG right = g_uiaClockRight.load(std::memory_order_relaxed);
+    const LONG bottom = g_uiaClockBottom.load(std::memory_order_relaxed);
+    return x >= left && x < right && y >= top && y < bottom;
 }
 
 // App 端 WH_MOUSE_LL 钩子回调
@@ -520,18 +534,14 @@ static LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lPara
             MSLLHOOKSTRUCT* pMouse = reinterpret_cast<MSLLHOOKSTRUCT*>(lParam);
             if (IsPointInClockArea(pMouse->pt.x, pMouse->pt.y)) {
                 if (g_pHookMgr->isMenuActive()) {
-                    if (!IsPointInPopupMenu(pMouse->pt)) {
-                        AppLog("[MouseLL] Dismissing clock menu before swallowing clock click");
-                        PostMessageW(g_pHookMgr->m_hwndMsg, WM_APP + 2, wParam, 0);
-                        return 1;
-                    }
-                    return CallNextHookEx(nullptr, nCode, wParam, lParam);
+                    // 菜单期间的时钟点击统一由 UI 线程关闭菜单并处理，
+                    // 避免把输入放行给 Windows 时钟。
+                    PostMessageW(g_pHookMgr->m_hwndMsg, WM_APP + 2, wParam, 0);
+                    return 1;
                 }
                 if (wParam == WM_LBUTTONDOWN) {
-                    AppLog("[MouseLL] Left click in clock area");
                     PostMessageW(g_pHookMgr->m_hwndMsg, WM_USER + 100, 0, 0);
                 } else {
-                    AppLog("[MouseLL] Right click in clock area");
                     PostMessageW(g_pHookMgr->m_hwndMsg, WM_USER + 101, 0, 0);
                 }
                 // 吞掉时钟区域的点击消息，阻止 Windows 弹出日历面板/右键菜单
@@ -544,22 +554,6 @@ static LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lPara
 
 // App 端鼠标检测线程（GetAsyncKeyState 轮询 + WH_MOUSE_LL 后备）
 static void MouseHookThread(HookManager* pMgr) {
-    const bool comInitialized = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
-    IUIAutomation* automation = nullptr;
-    if (comInitialized) {
-        CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
-                         IID_PPV_ARGS(&automation));
-    }
-    if (RefreshClockAreaFromUia(automation)) {
-        char message[160];
-        sprintf_s(message, "[HookManager] UIA clock rect=(%ld,%ld,%ld,%ld)",
-                  g_uiaClockRect.left, g_uiaClockRect.top,
-                  g_uiaClockRect.right, g_uiaClockRect.bottom);
-        AppLog(message);
-    } else {
-        AppLog("[HookManager] UIA clock element not found; clock clicks disabled");
-    }
-
     // 尝试 WH_MOUSE_LL 钩子
     HHOOK hHook = SetWindowsHookExW(WH_MOUSE_LL, LowLevelMouseProc, GetModuleHandleW(nullptr), 0);
     if (hHook) {
@@ -586,10 +580,38 @@ static void MouseHookThread(HookManager* pMgr) {
 
 thread_exit:
     if (hHook) UnhookWindowsHookEx(hHook);
-    if (automation) automation->Release();
-    if (comInitialized) CoUninitialize();
     pMgr->m_hMouseLLHook = nullptr;
     AppLog("[HookManager] Mouse thread exiting");
+}
+
+static void ClockAreaRefreshThread(HookManager* pMgr) {
+    const bool comInitialized = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+    IUIAutomation* automation = nullptr;
+    if (comInitialized) {
+        CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
+                         IID_PPV_ARGS(&automation));
+    }
+
+    RECT lastLoggedRect = {};
+    bool hasLoggedRect = false;
+    while (pMgr->isClockAreaRefreshRunning()) {
+        if (RefreshClockAreaFromUia(automation)) {
+            const RECT currentRect = g_uiaClockRect;
+            if (!hasLoggedRect || memcmp(&currentRect, &lastLoggedRect, sizeof(RECT)) != 0) {
+                char message[160];
+                sprintf_s(message, "[HookManager] UIA clock rect=(%ld,%ld,%ld,%ld)",
+                          currentRect.left, currentRect.top,
+                          currentRect.right, currentRect.bottom);
+                AppLog(message);
+                lastLoggedRect = currentRect;
+                hasLoggedRect = true;
+            }
+        }
+        Sleep(2000);
+    }
+
+    if (automation) automation->Release();
+    if (comInitialized) CoUninitialize();
 }
 
 void HookManager::startMouseHook()
@@ -597,16 +619,22 @@ void HookManager::startMouseHook()
     g_pHookMgr = this;
     m_mouseRunning = true;
     m_mouseThread = std::thread(MouseHookThread, this);
+    m_clockAreaRunning = true;
+    m_clockAreaThread = std::thread(ClockAreaRefreshThread, this);
     AppLog("[HookManager] Mouse hook thread started (WH_MOUSE_LL)");
 }
 
 void HookManager::stopMouseHook()
 {
+    m_clockAreaRunning = false;
     m_mouseRunning = false;
     if (m_hMouseLLHook) {
         PostThreadMessageW(GetThreadId(reinterpret_cast<HANDLE>(m_mouseThread.native_handle())), WM_QUIT, 0, 0);
     }
     if (m_mouseThread.joinable()) {
         m_mouseThread.join();
+    }
+    if (m_clockAreaThread.joinable()) {
+        m_clockAreaThread.join();
     }
 }

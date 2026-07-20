@@ -26,6 +26,7 @@ public:
     void disableHook();
     void setMenuActive(bool active);
     bool isMenuActive() const;
+    bool isClockAreaRefreshRunning() const;
 
     bool inject();
     bool uninject();
@@ -69,6 +70,9 @@ private:
 
     std::thread m_mouseThread;
     std::atomic<bool> m_menuActive{false};
+
+    std::thread m_clockAreaThread;
+    std::atomic<bool> m_clockAreaRunning{false};
 };
 
 #endif // HOOKMANAGER_H

@@ -295,18 +295,20 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
 
                 // 检查节日
                 auto holidayName = Holidays::holidayName(dy, dm, dd);
-                if (isStatutoryHoliday) {
+                if (isStatutoryHoliday && Holidays::isStatutoryHolidayStart(dy, dm, dd)) {
                     lunarText = statutoryHoliday;
                 } else if (!holidayName.empty()) {
                     lunarText = holidayName;
                 }
 
-                SelectObject(hDC, hFontSmall);
+                const bool hasMultipleHolidays = lunarText.find(L'\n') != std::wstring::npos;
+                SelectObject(hDC, hasMultipleHolidays ? hFontHoliday : hFontSmall);
                 DWORD lunarColor = holidayName.empty() ? 0xFF8B95A1 : 0xFF3D8FEF;
                 SetTextColor(hDC, isToday ? ARGB2COLORREF(0xFFFFFFFF) : ARGB2COLORREF(lunarColor));
                 RECT lunarRc = cellRc;
                 lunarRc.top = cy + 2;
-                DrawTextW(hDC, lunarText.c_str(), -1, &lunarRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                lunarRc.bottom -= 2;
+                DrawTextW(hDC, lunarText.c_str(), -1, &lunarRc, DT_CENTER | DT_VCENTER | DT_WORDBREAK);
             }
 
             // 法定放假日角标：今天保持白色，其他日期使用红色“休”字便于扫描。

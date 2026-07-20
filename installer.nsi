@@ -2,7 +2,7 @@
 ; 需要安装 NSIS: https://nsis.sourceforge.io/
 
 !define APPNAME "YC知岁日历"
-!define APPVERSION "0.1.0"
+!define APPVERSION "0.1.2"
 !define APPEXE "YcJokerCalendar.exe"
 !define APPICON "resources\icons\app.png"
 

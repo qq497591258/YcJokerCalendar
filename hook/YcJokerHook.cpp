@@ -124,7 +124,7 @@ static void DebugLog(const WCHAR* msg) {
 }
 
 // ============================================================
-// 通信机制（参考YcJokerCalendar架构）
+// 进程间通信：兼容事件通知，并通过命名管道传递带坐标的点击消息。
 // ============================================================
 
 // 命名事件（保留兼容，同时通过管道发送消息）
@@ -151,9 +151,12 @@ static volatile DWORD g_lastClockLeftClickTick = 0;
 // 日历弹窗检测状态
 static volatile bool g_calendarPopupDetected = false;
 static HWND g_hLastCalendarPopup = nullptr;
+static HWINEVENTHOOK g_hCalendarWinEventHook = nullptr;
+
+static void ReportCalendarPopupIfVisible(HWND hwnd);
 
 // ============================================================
-// 管道通信 - SendPipeThreadProc（参考YcJokerCalendar win11_hook）
+// 管道通信 - SendPipeThreadProc 负责维持 DLL 到主程序的连接。
 // ============================================================
 
 // 尝试连接到 App 的命名管道
@@ -923,7 +926,7 @@ static int WINAPI Hooked_GetCalendarInfoEx(
 }
 
 // ============================================================
-// 鼠标点击检测 - 子类化时钟窗口（参考YcJokerCalendar架构）
+// 鼠标点击检测 - 子类化原生时钟窗口。
 //
 // 核心思路：子类化 TrayClockWClass (Win10) 或 TrayNotifyWnd (Win11)，
 // 在窗口过程内部直接处理 WM_LBUTTONDOWN/WM_RBUTTONDOWN。
@@ -975,8 +978,10 @@ static bool GetClockAreaRect(RECT *pRect) {
         // Windows 11: 时钟在 TrayNotifyWnd 右侧
         RECT trayRect;
         if (GetWindowRect(g_hCachedTrayNotify, &trayRect)) {
-            pRect->left = trayRect.right - YCJOKER_CLOCK_AREA_WIDTH;
-            if (pRect->left < trayRect.left) pRect->left = trayRect.left;
+            const int trayWidth = trayRect.right - trayRect.left;
+            const int trayHeight = trayRect.bottom - trayRect.top;
+            const int clockWidth = trayWidth < trayHeight * 2 ? trayWidth : trayHeight * 2;
+            pRect->left = trayRect.right - clockWidth;
             pRect->top = trayRect.top;
             pRect->right = trayRect.right;
             pRect->bottom = trayRect.bottom;
@@ -1072,6 +1077,37 @@ static bool IsCalendarPopupVisible() {
     return false;
 }
 
+static void CALLBACK CalendarWinEventProc(
+    HWINEVENTHOOK,
+    DWORD event,
+    HWND hwnd,
+    LONG idObject,
+    LONG idChild,
+    DWORD,
+    DWORD) {
+    if (!IsHookEnabled() || idObject != OBJID_WINDOW || idChild != CHILDID_SELF) return;
+
+    if (event == EVENT_OBJECT_SHOW && IsCalendarPopupVisible() && !g_calendarPopupDetected) {
+        ReportCalendarPopupIfVisible(hwnd);
+    } else if (event == EVENT_OBJECT_HIDE && g_calendarPopupDetected &&
+               (!g_hLastCalendarPopup || hwnd == g_hLastCalendarPopup)) {
+        DebugLog(L"[CalendarWinEvent] Calendar popup closed\n");
+        g_calendarPopupDetected = false;
+        g_hLastCalendarPopup = nullptr;
+    }
+}
+
+static void ReportCalendarPopupIfVisible(HWND hwnd) {
+    if (!g_pipeConnected || g_calendarPopupDetected || !IsCalendarPopupVisible()) return;
+
+    WCHAR debugMessage[128];
+    swprintf_s(debugMessage, L"[CalendarWinEvent] Calendar popup appeared hwnd=%p\n", hwnd);
+    DebugLog(debugMessage);
+    g_calendarPopupDetected = true;
+    g_hLastCalendarPopup = hwnd;
+    NotifyClockClick(YCJOKER_MSG_CALENDAR_POPUP);
+}
+
 // GetAsyncKeyState 轮询回调 - 检测鼠标点击
 // 在 Win11 上，子类化和 WH_MOUSE_LL 都无法接收鼠标消息
 // GetAsyncKeyState 在 explorer.exe 中可以正常工作
@@ -1129,12 +1165,7 @@ static VOID CALLBACK CalendarCheckTimerProc(HWND hwnd, UINT uMsg, UINT_PTR idEve
 
     bool isVisible = IsCalendarPopupVisible();
     
-    DWORD now = GetTickCount();
-    bool followsClockLeftClick =
-        g_lastClockLeftClickTick != 0 &&
-        now - g_lastClockLeftClickTick <= CALENDAR_POPUP_CONFIRM_WINDOW_MS;
-
-    if (isVisible && !g_calendarPopupDetected && followsClockLeftClick) {
+    if (isVisible && !g_calendarPopupDetected) {
         DebugLog(L"[CalendarCheck] Calendar popup appeared\n");
         g_calendarPopupDetected = true;
         
@@ -1150,7 +1181,7 @@ static VOID CALLBACK CalendarCheckTimerProc(HWND hwnd, UINT uMsg, UINT_PTR idEve
 }
 
 // ============================================================
-// 子类化窗口过程 - 直接在时钟窗口内检测点击（参考YcJokerCalendar）
+// 子类化窗口过程 - 在原生时钟窗口内直接检测点击。
 // ============================================================
 
 // 子类化后的 TrayClockWClass 窗口过程 (Win10)
@@ -1170,8 +1201,7 @@ static LRESULT CALLBACK SubclassedClockProc(HWND hwnd, UINT uMsg, WPARAM wParam,
                 DebugLog(L"[ClockProc] Right click detected\n");
                 NotifyClockClick(YCJOKER_MSG_RIGHT_CLICK, pt);
             }
-            // 不吞消息，让 Windows 正常处理（YcJokerCalendar也是不吞的）
-            // App 端会负责关闭 Windows 日历弹窗并显示自己的窗口
+            // 不吞原生窗口消息；主程序决定是否显示自定义日历。
         }
     }
     return CallWindowProcW(g_OriginalClockProc, hwnd, uMsg, wParam, lParam);
@@ -1760,6 +1790,10 @@ static bool InstallHooks() {
 
 static void UninstallHooks() {
     if (!g_HooksInstalled) return;
+    if (g_hCalendarWinEventHook) {
+        UnhookWinEvent(g_hCalendarWinEventHook);
+        g_hCalendarWinEventHook = nullptr;
+    }
     RemoveClockSubclass();
     ShutdownGdiPlus();
     RemoveMouseHook();
@@ -1795,7 +1829,7 @@ static DWORD WINAPI InitThreadProc(LPVOID lpParam) {
         g_hRightClickEvent = CreateEventW(nullptr, TRUE, FALSE, YCJOKER_CLOCK_RCLICK_EVENT);
     }
 
-    // 3. 打开/创建命名信号量（参考YcJokerCalendar）
+    // 3. 打开或创建命名信号量，用于兼容旧版点击同步。
     g_hClickSemaphore = OpenSemaphoreW(SEMAPHORE_ALL_ACCESS, FALSE, YCJOKER_CLICK_SEMAPHORE);
     if (!g_hClickSemaphore) {
         g_hClickSemaphore = CreateSemaphoreW(nullptr, 0, 10, YCJOKER_CLICK_SEMAPHORE);
@@ -1808,7 +1842,7 @@ static DWORD WINAPI InitThreadProc(LPVOID lpParam) {
         DebugLog(dbg);
     }
 
-    // 4. 启动管道发送线程（参考YcJokerCalendar SendPipeThreadProc）
+    // 4. 启动管道线程，持续向主程序发送事件消息。
     g_pipeThreadRunning = true;
     g_hPipeThread = CreateThread(nullptr, 0, SendPipeThreadProc, nullptr, 0, nullptr);
     if (g_hPipeThread) {
@@ -1844,16 +1878,9 @@ static DWORD WINAPI InitThreadProc(LPVOID lpParam) {
     // 创建定时器（使用 Timer Queue，不需要窗口）
     // 注意：在 explorer.exe 中 CreateWindowExW(HWND_MESSAGE) 会 ERROR_ACCESS_DENIED
     HANDLE hTimerQueue = CreateTimerQueue();
-    HANDLE hCalendarTimer = nullptr;
     HANDLE hMouseRetryTimer = nullptr;
 
-    // 日历弹窗检测定时器（TimerQueue，不需要桌面访问）
-    CreateTimerQueueTimer(&hCalendarTimer, hTimerQueue, [](PVOID, BOOLEAN) {
-        CalendarCheckTimerProc(nullptr, 0, 0, 0);
-    }, nullptr, 200, 200, WT_EXECUTEINTIMERTHREAD);
-    if (hCalendarTimer) {
-        DebugLog(L"[InitThread] Calendar check timer started (200ms, TimerQueue)\n");
-    }
+    DebugLog(L"[InitThread] Calendar WinEvent hook disabled; App uses UI Automation clock bounds\n");
 
     // 鼠标钩子重试（如果初始安装失败）
     if (!mouseOk) {

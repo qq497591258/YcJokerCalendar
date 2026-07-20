@@ -2,6 +2,8 @@
 #include "YcJokerHook.h"
 #include "core/SettingsManager.h"
 #include <windows.h>
+#include <oleacc.h>
+#include <UIAutomation.h>
 #include <shlwapi.h>
 #include <psapi.h>
 #include <tlhelp32.h>
@@ -353,6 +355,78 @@ void HookManager::stopEventListener()
 
 // 枚举任务栏子窗口，查找时钟区域
 struct EnumClockData { RECT bestRect; bool found; };
+static RECT g_uiaClockRect = {};
+static bool g_hasUiaClockRect = false;
+
+static bool RefreshClockAreaFromUia(IUIAutomation* automation) {
+    if (!automation) return false;
+
+    HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (!taskbar) return false;
+
+    IUIAutomationElement* taskbarElement = nullptr;
+    if (FAILED(automation->ElementFromHandle(taskbar, &taskbarElement)) || !taskbarElement) return false;
+
+    VARIANT automationId;
+    VariantInit(&automationId);
+    automationId.vt = VT_BSTR;
+    automationId.bstrVal = SysAllocString(L"SystemTrayIcon");
+
+    IUIAutomationCondition* iconCondition = nullptr;
+    HRESULT conditionResult = automation->CreatePropertyCondition(
+        UIA_AutomationIdPropertyId, automationId, &iconCondition);
+    VariantClear(&automationId);
+    if (FAILED(conditionResult) || !iconCondition) {
+        taskbarElement->Release();
+        return false;
+    }
+
+    IUIAutomationElementArray* icons = nullptr;
+    HRESULT findResult = taskbarElement->FindAll(TreeScope_Descendants, iconCondition, &icons);
+    iconCondition->Release();
+    taskbarElement->Release();
+    if (FAILED(findResult) || !icons) return false;
+
+    int count = 0;
+    icons->get_Length(&count);
+    for (int index = 0; index < count; ++index) {
+        IUIAutomationElement* icon = nullptr;
+        if (FAILED(icons->GetElement(index, &icon)) || !icon) continue;
+
+        BSTR name = nullptr;
+        RECT rect = {};
+        const bool hasName = SUCCEEDED(icon->get_CurrentName(&name));
+        const bool hasRect = SUCCEEDED(icon->get_CurrentBoundingRectangle(&rect));
+        const bool isClock = hasName && name &&
+            (wcsncmp(name, L"时钟", 2) == 0 || _wcsnicmp(name, L"Clock", 5) == 0);
+        if (name) SysFreeString(name);
+        icon->Release();
+
+        if (isClock && hasRect && rect.right > rect.left && rect.bottom > rect.top) {
+            g_uiaClockRect = rect;
+            g_hasUiaClockRect = true;
+            icons->Release();
+            return true;
+        }
+    }
+
+    icons->Release();
+    return false;
+}
+
+static bool GetRightAlignedClockRect(HWND hTrayNotify, RECT* pRect) {
+    RECT trayRect;
+    if (!GetWindowRect(hTrayNotify, &trayRect)) return false;
+
+    const int trayWidth = trayRect.right - trayRect.left;
+    const int trayHeight = trayRect.bottom - trayRect.top;
+    const int clockWidth = trayWidth < trayHeight * 2 ? trayWidth : trayHeight * 2;
+    pRect->left = trayRect.right - clockWidth;
+    pRect->top = trayRect.top;
+    pRect->right = trayRect.right;
+    pRect->bottom = trayRect.bottom;
+    return true;
+}
 
 static BOOL CALLBACK EnumTaskbarChildren(HWND hWnd, LPARAM lParam) {
     EnumClockData* pData = reinterpret_cast<EnumClockData*>(lParam);
@@ -392,15 +466,7 @@ static bool GetClockAreaRect(RECT* pRect) {
         }
 
         // Win11: 时钟在 TrayNotifyWnd 右侧
-        RECT trayRect;
-        if (GetWindowRect(hTrayNotify, &trayRect)) {
-            pRect->left = trayRect.right - YCJOKER_CLOCK_AREA_WIDTH;
-            if (pRect->left < trayRect.left) pRect->left = trayRect.left;
-            pRect->top = trayRect.top;
-            pRect->right = trayRect.right;
-            pRect->bottom = trayRect.bottom;
-            return true;
-        }
+        return GetRightAlignedClockRect(hTrayNotify, pRect);
     }
 
     // Win11 多显示器：查找二级任务栏 (Shell_SecondaryTrayWnd)
@@ -408,15 +474,7 @@ static bool GetClockAreaRect(RECT* pRect) {
     while (hSecondary) {
         HWND hSecTrayNotify = FindWindowExW(hSecondary, nullptr, L"TrayNotifyWnd", nullptr);
         if (hSecTrayNotify) {
-            RECT trayRect;
-            if (GetWindowRect(hSecTrayNotify, &trayRect)) {
-                pRect->left = trayRect.right - YCJOKER_CLOCK_AREA_WIDTH;
-                if (pRect->left < trayRect.left) pRect->left = trayRect.left;
-                pRect->top = trayRect.top;
-                pRect->right = trayRect.right;
-                pRect->bottom = trayRect.bottom;
-                return true;
-            }
+            return GetRightAlignedClockRect(hSecTrayNotify, pRect);
         }
         hSecondary = FindWindowExW(nullptr, hSecondary, L"Shell_SecondaryTrayWnd", nullptr);
     }
@@ -426,8 +484,10 @@ static bool GetClockAreaRect(RECT* pRect) {
         EnumClockData enumData = {};
         EnumChildWindows(hTaskbar, EnumTaskbarChildren, reinterpret_cast<LPARAM>(&enumData));
         if (enumData.found) {
-            pRect->left = enumData.bestRect.right - YCJOKER_CLOCK_AREA_WIDTH;
-            if (pRect->left < enumData.bestRect.left) pRect->left = enumData.bestRect.left;
+            const int windowWidth = enumData.bestRect.right - enumData.bestRect.left;
+            const int windowHeight = enumData.bestRect.bottom - enumData.bestRect.top;
+            const int clockWidth = windowWidth < windowHeight * 2 ? windowWidth : windowHeight * 2;
+            pRect->left = enumData.bestRect.right - clockWidth;
             pRect->top = enumData.bestRect.top;
             pRect->right = enumData.bestRect.right;
             pRect->bottom = enumData.bestRect.bottom;
@@ -439,95 +499,40 @@ static bool GetClockAreaRect(RECT* pRect) {
 }
 
 static bool IsPointInClockArea(int x, int y) {
-    // 检查主任务栏时钟区域
-    RECT clockRect;
-    if (GetClockAreaRect(&clockRect)) {
-        if (x >= clockRect.left && x <= clockRect.right &&
-            y >= clockRect.top && y <= clockRect.bottom) {
-            return true;
-        }
-    }
+    return g_hasUiaClockRect &&
+           x >= g_uiaClockRect.left && x < g_uiaClockRect.right &&
+           y >= g_uiaClockRect.top && y < g_uiaClockRect.bottom;
+}
 
-    // 检查二级任务栏时钟区域（多显示器）
-    HWND hSecondary = FindWindowW(L"Shell_SecondaryTrayWnd", nullptr);
-    while (hSecondary) {
-        HWND hSecTrayNotify = FindWindowExW(hSecondary, nullptr, L"TrayNotifyWnd", nullptr);
-        if (hSecTrayNotify) {
-            RECT trayRect;
-            if (GetWindowRect(hSecTrayNotify, &trayRect)) {
-                int left = trayRect.right - YCJOKER_CLOCK_AREA_WIDTH;
-                if (left < trayRect.left) left = trayRect.left;
-                if (x >= left && x <= trayRect.right &&
-                    y >= trayRect.top && y <= trayRect.bottom) {
-                    return true;
-                }
-            }
-        }
-        hSecondary = FindWindowExW(nullptr, hSecondary, L"Shell_SecondaryTrayWnd", nullptr);
-    }
-
-    // 后备：如果点击在任务栏 Y 范围内，检查是否在屏幕右侧
-    {
-        HWND hTaskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
-        if (hTaskbar) {
-            RECT taskbarRect;
-            if (GetWindowRect(hTaskbar, &taskbarRect)) {
-                if (y >= taskbarRect.top && y <= taskbarRect.bottom) {
-                    // 获取屏幕宽度
-                    int screenWidth = GetSystemMetrics(SM_CXSCREEN);
-                    // 如果点击在主屏幕右侧 250 像素内
-                    if (x >= screenWidth - 250 && x <= screenWidth) {
-                        return true;
-                    }
-                    // 也检查多显示器情况：如果点击在某个显示器右侧
-                    // 获取所有显示器
-                    struct MonitorData { int x; int right; };
-                    MonitorData monitors[4];
-                    int monitorCount = 0;
-                    auto monitorEnum = [](HMONITOR hMon, HDC hdc, LPRECT pRect, LPARAM lParam) -> BOOL {
-                        auto pMonitors = reinterpret_cast<MonitorData*>(lParam);
-                        // monitorCount 通过 pRect 传递
-                        return TRUE;
-                    };
-                    // 简单方案：检查点击是否在任何显示器的右侧 250 像素内
-                    // 使用 MonitorFromPoint
-                    HMONITOR hMon = MonitorFromPoint(POINT{x, y}, MONITOR_DEFAULTTONULL);
-                    if (hMon) {
-                        MONITORINFO mi = {};
-                        mi.cbSize = sizeof(mi);
-                        if (GetMonitorInfoW(hMon, &mi)) {
-                            int monRight = mi.rcMonitor.right;
-                            if (x >= monRight - 250 && x <= monRight) {
-                                return true;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    return false;
+static bool IsPointInPopupMenu(POINT point) {
+    HWND menuWindow = WindowFromPoint(point);
+    wchar_t className[16] = {};
+    return menuWindow && GetClassNameW(menuWindow, className, _countof(className)) &&
+           wcscmp(className, L"#32768") == 0;
 }
 
 // App 端 WH_MOUSE_LL 钩子回调
 static HookManager* g_pHookMgr = nullptr;
 
 static LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
-    if (nCode == HC_ACTION && g_pHookMgr && !g_pHookMgr->isMenuActive()) {
+    if (nCode == HC_ACTION && g_pHookMgr) {
         if (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN) {
             MSLLHOOKSTRUCT* pMouse = reinterpret_cast<MSLLHOOKSTRUCT*>(lParam);
             if (IsPointInClockArea(pMouse->pt.x, pMouse->pt.y)) {
-                DWORD now = GetTickCount();
-                if (now - g_pHookMgr->m_lastClickTime > CLICK_DEBOUNCE_MS) {
-                    g_pHookMgr->m_lastClickTime = now;
-                    if (wParam == WM_LBUTTONDOWN) {
-                        AppLog("[MouseLL] Left click in clock area");
-                        PostMessageW(g_pHookMgr->m_hwndMsg, WM_USER + 100, 0, 0);
-                    } else {
-                        AppLog("[MouseLL] Right click in clock area");
-                        PostMessageW(g_pHookMgr->m_hwndMsg, WM_USER + 101, 0, 0);
+                if (g_pHookMgr->isMenuActive()) {
+                    if (!IsPointInPopupMenu(pMouse->pt)) {
+                        AppLog("[MouseLL] Dismissing clock menu before swallowing clock click");
+                        PostMessageW(g_pHookMgr->m_hwndMsg, WM_APP + 2, wParam, 0);
+                        return 1;
                     }
+                    return CallNextHookEx(nullptr, nCode, wParam, lParam);
+                }
+                if (wParam == WM_LBUTTONDOWN) {
+                    AppLog("[MouseLL] Left click in clock area");
+                    PostMessageW(g_pHookMgr->m_hwndMsg, WM_USER + 100, 0, 0);
+                } else {
+                    AppLog("[MouseLL] Right click in clock area");
+                    PostMessageW(g_pHookMgr->m_hwndMsg, WM_USER + 101, 0, 0);
                 }
                 // 吞掉时钟区域的点击消息，阻止 Windows 弹出日历面板/右键菜单
                 return 1;
@@ -539,6 +544,22 @@ static LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lPara
 
 // App 端鼠标检测线程（GetAsyncKeyState 轮询 + WH_MOUSE_LL 后备）
 static void MouseHookThread(HookManager* pMgr) {
+    const bool comInitialized = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+    IUIAutomation* automation = nullptr;
+    if (comInitialized) {
+        CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
+                         IID_PPV_ARGS(&automation));
+    }
+    if (RefreshClockAreaFromUia(automation)) {
+        char message[160];
+        sprintf_s(message, "[HookManager] UIA clock rect=(%ld,%ld,%ld,%ld)",
+                  g_uiaClockRect.left, g_uiaClockRect.top,
+                  g_uiaClockRect.right, g_uiaClockRect.bottom);
+        AppLog(message);
+    } else {
+        AppLog("[HookManager] UIA clock element not found; clock clicks disabled");
+    }
+
     // 尝试 WH_MOUSE_LL 钩子
     HHOOK hHook = SetWindowsHookExW(WH_MOUSE_LL, LowLevelMouseProc, GetModuleHandleW(nullptr), 0);
     if (hHook) {
@@ -550,9 +571,6 @@ static void MouseHookThread(HookManager* pMgr) {
         AppLog(msg);
     }
 
-    // GetAsyncKeyState 轮询（主方案，WH_MOUSE_LL 作为后备）
-    bool lastLBtn = false, lastRBtn = false;
-
     while (pMgr->m_mouseRunning) {
         // 处理消息（WH_MOUSE_LL 需要）
         MSG msg;
@@ -562,42 +580,14 @@ static void MouseHookThread(HookManager* pMgr) {
             DispatchMessageW(&msg);
         }
 
-        // GetAsyncKeyState 轮询
-        bool lDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
-        const bool menuActive = pMgr->isMenuActive();
-        if (!menuActive && lDown && !lastLBtn) {
-            POINT pt;
-            if (GetCursorPos(&pt) && IsPointInClockArea(pt.x, pt.y)) {
-                DWORD now = GetTickCount();
-                if (now - pMgr->m_lastClickTime > CLICK_DEBOUNCE_MS) {
-                    pMgr->m_lastClickTime = now;
-                    AppLog("[MousePoll] Left click in clock area");
-                    PostMessageW(pMgr->m_hwndMsg, WM_USER + 100, 0, 0);
-                }
-            }
-        }
-        lastLBtn = lDown;
-
-        bool rDown = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
-        if (!menuActive && rDown && !lastRBtn) {
-            POINT pt;
-            if (GetCursorPos(&pt) && IsPointInClockArea(pt.x, pt.y)) {
-                DWORD now = GetTickCount();
-                if (now - pMgr->m_lastClickTime > CLICK_DEBOUNCE_MS) {
-                    pMgr->m_lastClickTime = now;
-                    AppLog("[MousePoll] Right click in clock area");
-                    PostMessageW(pMgr->m_hwndMsg, WM_USER + 101, 0, 0);
-                }
-            }
-        }
-        lastRBtn = rDown;
-
-        // 16ms 轮询间隔
+        // 低级钩子通过消息泵分发鼠标事件。
         MsgWaitForMultipleObjects(0, nullptr, FALSE, 16, QS_ALLINPUT);
     }
 
 thread_exit:
     if (hHook) UnhookWindowsHookEx(hHook);
+    if (automation) automation->Release();
+    if (comInitialized) CoUninitialize();
     pMgr->m_hMouseLLHook = nullptr;
     AppLog("[HookManager] Mouse thread exiting");
 }

@@ -16,6 +16,7 @@
 
 namespace {
 constexpr UINT WM_SHOW_CLOCK_CONTEXT_MENU = WM_APP + 1;
+constexpr UINT WM_CANCEL_CLOCK_CONTEXT_MENU = WM_APP + 2;
 
 void RunInjectorCommand(const wchar_t* command)
 {
@@ -110,6 +111,15 @@ LRESULT CALLBACK AppCore::MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM
 
         if (uMsg == WM_SHOW_CLOCK_CONTEXT_MENU) {
             s_instance->showClockContextMenu();
+            return 0;
+        }
+
+        if (uMsg == WM_CANCEL_CLOCK_CONTEXT_MENU) {
+            AppLog("[MsgWndProc] Cancelling clock context menu");
+            EndMenu();
+            if (wParam == WM_LBUTTONDOWN) {
+                PostMessageW(hWnd, WM_USER + 100, 0, 0);
+            }
             return 0;
         }
 

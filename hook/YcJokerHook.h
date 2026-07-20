@@ -4,7 +4,7 @@
  * 注入到 explorer.exe，劫持时间格式化 API，
  * 替换 Windows 右下角时钟显示为自定义格式。
  *
- * 通信机制（参考YcJokerCalendar架构）：
+ * 通信机制：
  *   - 共享内存 "YcJokerHookConfig": YcJokerCalendar 写入模板配置
  *   - 命名管道 "\\.\pipe\YcJokerPipe": DLL → App 双向通信
  *     DLL 检测到时钟点击/日历弹窗时，通过管道发送消息给 App

@@ -13,6 +13,7 @@ set NINJA_PATH=E:\Qt\Tools\Ninja\ninja.exe
 set BUILD_DIR=build-release
 set APP_EXE=YcJokerCalendar.exe
 set INJECTOR_EXE=%BUILD_DIR%\YcJokerInjector.exe
+set SOURCE_DB=ycjoker.db
 
 REM ========== Check Environment ==========
 echo [1/4] Checking build environment...
@@ -137,6 +138,17 @@ exit /b 1
 :build_done
 
 if exist %BUILD_DIR%\YcJokerCalendar.exe (
+    if exist %SOURCE_DB% (
+        copy /Y %SOURCE_DB% %BUILD_DIR%\ycjoker.db >nul
+        if !ERRORLEVEL! neq 0 (
+            echo [WARN] Failed to copy database to %BUILD_DIR%
+        ) else (
+            echo [OK] Copied database: %SOURCE_DB% -^> %BUILD_DIR%\ycjoker.db
+        )
+    ) else (
+        echo [WARN] Database source not found: %SOURCE_DB%
+    )
+
     echo.
     echo ============================================
     echo    Build Complete!

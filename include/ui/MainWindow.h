@@ -32,6 +32,8 @@ public:
     int selectedYear() const { return m_selectedYear; }
     int selectedMonth() const { return m_selectedMonth; }
     int selectedDay() const { return m_selectedDay; }
+    void refreshCurrentDate();
+    void applySettings();
 
 protected:
     // WindowImplBase 接口
@@ -54,6 +56,7 @@ private:
     void updateCalendarDisplay();
     void updateEventList();
     void updateNoteContent();
+    void updateLunarInfoPanel();
     void showMonthPicker();
     void showYearPicker();
     void hideCalendarPicker();
@@ -86,6 +89,7 @@ private:
     DuiLib::CLabelUI *m_pEventDateLabel = nullptr;
     DuiLib::CRichEditUI *m_pEventListContent = nullptr;
     DuiLib::CRichEditUI *m_pNoteEdit = nullptr;
+    DuiLib::CRichEditUI *m_pLunarInfoContent = nullptr;
 
     // 时间更新定时器
     UINT_PTR m_timeTimerId = 0;

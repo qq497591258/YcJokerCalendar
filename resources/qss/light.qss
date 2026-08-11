@@ -14,7 +14,7 @@ QLabel {
 QTextEdit {
     background-color: #ffffff;
     border: 1px solid #e5e5e5;
-    border-radius: 8px;
+    border-radius: 6px;
     padding: 8px;
     selection-background-color: #0078D4;
     selection-color: white;
@@ -28,7 +28,7 @@ QTextEdit:focus {
 QLineEdit {
     background-color: #ffffff;
     border: 1px solid #e5e5e5;
-    border-radius: 8px;
+    border-radius: 6px;
     padding: 6px 12px;
     min-height: 28px;
     selection-background-color: #0078D4;
@@ -43,7 +43,7 @@ QLineEdit:focus {
 QComboBox {
     background-color: #ffffff;
     border: 1px solid #e5e5e5;
-    border-radius: 8px;
+    border-radius: 6px;
     padding: 6px 12px;
     min-height: 28px;
 }
@@ -60,7 +60,7 @@ QComboBox::drop-down {
 QComboBox QAbstractItemView {
     background-color: #ffffff;
     border: 1px solid #e5e5e5;
-    border-radius: 8px;
+    border-radius: 6px;
     selection-background-color: #0078D4;
     selection-color: white;
     outline: none;
@@ -71,7 +71,7 @@ QPushButton {
     background-color: #0078D4;
     color: white;
     border: none;
-    border-radius: 8px;
+    border-radius: 6px;
     padding: 6px 20px;
     min-height: 28px;
     font-weight: 500;
@@ -96,7 +96,7 @@ QCheckBox {
 QCheckBox::indicator {
     width: 20px;
     height: 20px;
-    border-radius: 6px;
+    border-radius: 4px;
     border: 2px solid #8c8c8c;
 }
 
@@ -113,7 +113,7 @@ QCheckBox::indicator:checked {
 QDateEdit, QTimeEdit, QSpinBox {
     background-color: #ffffff;
     border: 1px solid #e5e5e5;
-    border-radius: 8px;
+    border-radius: 6px;
     padding: 6px 12px;
     min-height: 28px;
 }
@@ -124,15 +124,15 @@ QDateEdit:focus, QTimeEdit:focus, QSpinBox:focus {
 
 QTabWidget::pane {
     border: 1px solid #e5e5e5;
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: #f5f5f5;
     padding: 4px;
 }
 
 QTabBar::tab {
     padding: 10px 24px;
-    border-top-left-radius: 8px;
-    border-top-right-radius: 8px;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
     background-color: transparent;
     margin-right: 2px;
 }
@@ -150,7 +150,7 @@ QTabBar::tab:hover:!selected {
 
 QDialogButtonBox QPushButton {
     min-width: 96px;
-    border-radius: 8px;
+    border-radius: 6px;
 }
 
 QDialogButtonBox QPushButton[text="取消"] {
@@ -166,13 +166,13 @@ QDialogButtonBox QPushButton[text="取消"]:hover {
 QMenu {
     background-color: #ffffff;
     border: 1px solid #e5e5e5;
-    border-radius: 8px;
+    border-radius: 6px;
     padding: 4px;
 }
 
 QMenu::item {
     padding: 8px 28px;
-    border-radius: 4px;
+    border-radius: 3px;
 }
 
 QMenu::item:selected {
@@ -200,7 +200,7 @@ QScrollBar:vertical {
 
 QScrollBar::handle:vertical {
     background: #c0c0c0;
-    border-radius: 3px;
+    border-radius: 2px;
     min-height: 30px;
 }
 

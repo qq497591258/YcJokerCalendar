@@ -34,6 +34,7 @@ target_compile_definitions(sqlite3 PRIVATE
 # 节假日基础数据库（离线构建产物）
 # ============================================================
 set(HOLIDAY_DATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/resources/holiday_data")
+set(HOLIDAY_SEED_DB "${CMAKE_BINARY_DIR}/ycjoker_seed.db")
 file(GLOB HOLIDAY_DATA_FILES CONFIGURE_DEPENDS "${HOLIDAY_DATA_DIR}/*.json")
 
 add_executable(YcJokerHolidayDbGenerator
@@ -46,15 +47,15 @@ set_target_properties(YcJokerHolidayDbGenerator PROPERTIES
 )
 
 add_custom_command(
-    OUTPUT "${CMAKE_BINARY_DIR}/ycjoker.db"
+    OUTPUT "${HOLIDAY_SEED_DB}"
     COMMAND $<TARGET_FILE:YcJokerHolidayDbGenerator>
-        "${CMAKE_BINARY_DIR}/ycjoker.db"
+        "${HOLIDAY_SEED_DB}"
         "${HOLIDAY_DATA_DIR}"
     DEPENDS YcJokerHolidayDbGenerator ${HOLIDAY_DATA_FILES}
     COMMENT "Generating offline statutory holiday database"
     VERBATIM
 )
-add_custom_target(YcJokerHolidayDatabase DEPENDS "${CMAKE_BINARY_DIR}/ycjoker.db")
+add_custom_target(YcJokerHolidayDatabase DEPENDS "${HOLIDAY_SEED_DB}")
 
 # ============================================================
 # 主程序源文件
@@ -124,6 +125,7 @@ target_link_libraries(YcJokerCalendar PRIVATE
     shlwapi
     wininet
     winhttp
+    wtsapi32
 )
 
 target_compile_definitions(YcJokerCalendar PRIVATE

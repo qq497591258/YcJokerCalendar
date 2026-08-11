@@ -30,6 +30,12 @@ private:
     void saveEvent();
     void deleteEvent();
 
+    void setReminderComboSelection();
+    int parseReminderMinutesFromCombo() const;
+    int parseTimeMinutes(const std::wstring& text, int fallback);
+    bool parseIntValue(const std::wstring& text, int& outValue);
+    bool parseDateFromText(const std::wstring& text, int& year, int& month, int& day);
+
     SettingsManager* m_settings = nullptr;
     Event m_event;
     bool m_isEdit = false;
@@ -38,7 +44,6 @@ private:
     DuiLib::CEditUI* m_pDateEdit = nullptr;
     DuiLib::CEditUI* m_pTimeEdit = nullptr;
     DuiLib::CComboUI* m_pReminderCombo = nullptr;
-    DuiLib::CComboUI* m_pRepeatCombo = nullptr;
     DuiLib::CRichEditUI* m_pDescEdit = nullptr;
     DuiLib::CButtonUI* m_pDeleteBtn = nullptr;
 };

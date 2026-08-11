@@ -2,6 +2,10 @@
 #include "lunar/LunarConverter.h"
 #include "lunar/Holidays.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 #include <windows.h>
 #include <gdiplus.h>
 #include <cmath>
@@ -35,50 +39,84 @@ static void DrawAntiAliasedRoundedRect(HDC hDC, const RECT& rect, float cornerRa
 {
     Gdiplus::Graphics graphics(hDC);
     graphics.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
-    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeNone);
     graphics.SetCompositingQuality(Gdiplus::CompositingQualityHighQuality);
+    graphics.SetCompositingMode(Gdiplus::CompositingModeSourceOver);
 
     const float left = static_cast<float>(rect.left);
     const float top = static_cast<float>(rect.top);
     const float width = static_cast<float>(rect.right - rect.left);
     const float height = static_cast<float>(rect.bottom - rect.top);
-
-    // 日期状态区域是正方形。直接绘制椭圆可避免四段圆弧拼接造成的描边接缝。
-    if (width == height && cornerRadius * 2.0f >= width) {
-        Gdiplus::RectF ellipseRect(left, top, width, height);
-        if ((fillColor >> 24) != 0) {
-            Gdiplus::SolidBrush brush(ARGB2GdiplusColor(fillColor));
-            graphics.FillEllipse(&brush, ellipseRect);
-        }
-        if ((borderColor >> 24) != 0 && borderWidth > 0.0f) {
-            const float inset = borderWidth / 2.0f;
-            ellipseRect.X += inset;
-            ellipseRect.Y += inset;
-            ellipseRect.Width -= borderWidth;
-            ellipseRect.Height -= borderWidth;
-            Gdiplus::Pen pen(ARGB2GdiplusColor(borderColor), borderWidth);
-            graphics.DrawEllipse(&pen, ellipseRect);
-        }
+    if (width <= 0.0f || height <= 0.0f) {
         return;
     }
 
-    const float diameter = cornerRadius * 2.0f;
+    const auto addRoundedRectPath = [](Gdiplus::GraphicsPath& path,
+                                       float rectLeft, float rectTop, float rectWidth, float rectHeight, float radius) {
+        const float halfMinWH = (rectWidth < rectHeight ? rectWidth : rectHeight) * 0.5f;
+        const float effectiveRadius = (radius < 0.0f ? 0.0f : (radius > halfMinWH ? halfMinWH : radius));
+        const float diameter = effectiveRadius * 2.0f;
 
-    Gdiplus::GraphicsPath path;
-    path.AddArc(left, top, diameter, diameter, 180.0f, 90.0f);
-    path.AddArc(left + width - diameter, top, diameter, diameter, 270.0f, 90.0f);
-    path.AddArc(left + width - diameter, top + height - diameter, diameter, diameter, 0.0f, 90.0f);
-    path.AddArc(left, top + height - diameter, diameter, diameter, 90.0f, 90.0f);
-    path.CloseFigure();
+        if (effectiveRadius <= 0.0f || rectWidth <= 0.0f || rectHeight <= 0.0f) {
+            path.AddRectangle(Gdiplus::RectF(rectLeft, rectTop, rectWidth, rectHeight));
+            return;
+        }
+
+        const float minSide = (rectWidth < rectHeight ? rectWidth : rectHeight);
+        if (fabsf(diameter - minSide) < 0.0001f && rectWidth == rectHeight) {
+            path.AddEllipse(rectLeft, rectTop, rectWidth, rectHeight);
+            return;
+        }
+
+        if (diameter > rectWidth) {
+            path.AddEllipse(rectLeft, rectTop, rectWidth, rectHeight);
+            return;
+        }
+
+        path.AddArc(rectLeft, rectTop, diameter, diameter, 180.0f, 90.0f);
+        path.AddArc(rectLeft + rectWidth - diameter, rectTop, diameter, diameter, 270.0f, 90.0f);
+        path.AddArc(rectLeft + rectWidth - diameter, rectTop + rectHeight - diameter, diameter, diameter, 0.0f, 90.0f);
+        path.AddArc(rectLeft, rectTop + rectHeight - diameter, diameter, diameter, 90.0f, 90.0f);
+        path.CloseFigure();
+    };
+
+    const float safeBorderWidth = (borderWidth > 0.0f ? borderWidth : 0.0f);
+    const float fillRadius = (cornerRadius < 0.0f ? 0.0f : cornerRadius);
+
+    Gdiplus::GraphicsPath fillPath;
+    addRoundedRectPath(fillPath, left, top, width, height, fillRadius);
 
     if ((fillColor >> 24) != 0) {
         Gdiplus::SolidBrush brush(ARGB2GdiplusColor(fillColor));
-        graphics.FillPath(&brush, &path);
+        graphics.FillPath(&brush, &fillPath);
     }
-    if ((borderColor >> 24) != 0 && borderWidth > 0.0f) {
-        Gdiplus::Pen pen(ARGB2GdiplusColor(borderColor), borderWidth);
-        graphics.DrawPath(&pen, &path);
+
+    if ((borderColor >> 24) != 0 && safeBorderWidth > 0.0f) {
+        const float halfBorder = safeBorderWidth * 0.5f;
+        const float innerLeft = left + halfBorder;
+        const float innerTop = top + halfBorder;
+        const float innerWidth = width - safeBorderWidth;
+        const float innerHeight = height - safeBorderWidth;
+        if (innerWidth <= 0.0f || innerHeight <= 0.0f) {
+            return;
+        }
+
+        const float strokeRadius = fillRadius > halfBorder ? (fillRadius - halfBorder) : 0.0f;
+        Gdiplus::GraphicsPath borderPath;
+        addRoundedRectPath(borderPath, innerLeft, innerTop, innerWidth, innerHeight, strokeRadius);
+
+        Gdiplus::Pen pen(ARGB2GdiplusColor(borderColor), safeBorderWidth);
+        pen.SetLineJoin(Gdiplus::LineJoinRound);
+        pen.SetAlignment(Gdiplus::PenAlignmentCenter);
+        pen.SetStartCap(Gdiplus::LineCapRound);
+        pen.SetEndCap(Gdiplus::LineCapRound);
+        graphics.DrawPath(&pen, &borderPath);
     }
+}
+
+static float GetStateSelectionBorderWidth(HDC)
+{
+    return 2.0f;
 }
 
 CalendarControl::CalendarControl()
@@ -123,6 +161,18 @@ void CalendarControl::SetEventDates(const std::set<std::wstring>& dates)
 void CalendarControl::SetFirstDayOfWeek(int day)
 {
     m_firstDayOfWeek = day;
+    Invalidate();
+}
+
+void CalendarControl::SetShowLunar(bool show)
+{
+    m_showLunar = show;
+    Invalidate();
+}
+
+void CalendarControl::SetShowHolidays(bool show)
+{
+    m_showHolidays = show;
     Invalidate();
 }
 
@@ -245,20 +295,27 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
             const bool isStatutoryHoliday = !statutoryHoliday.empty();
 
             // 日历格的宽高不一定相同；使用短边创建居中的圆角正方形状态背景。
-            const int stateDiameter = (std::min)(cellRc.right - cellRc.left,
-                                                  cellRc.bottom - cellRc.top) - 2;
+            const int cellW = cellRc.right - cellRc.left;
+            const int cellH = cellRc.bottom - cellRc.top;
+            const int statePadding = 4;
+            const int maxStateDiameter = (cellW < cellH ? cellW : cellH) - statePadding;
+            const int stateDiameter = maxStateDiameter > 16 ? maxStateDiameter : 16;
+            const float stateCornerRadius = (6.0f > (static_cast<float>(stateDiameter) * 0.28f)) ? 6.0f : (static_cast<float>(stateDiameter) * 0.28f);
             RECT stateRc = {
                 cx - stateDiameter / 2,
                 cy - stateDiameter / 2,
                 cx - stateDiameter / 2 + stateDiameter,
                 cy - stateDiameter / 2 + stateDiameter
             };
-            const float stateCornerRadius = (std::min)(10.0f, static_cast<float>(stateDiameter) / 4.0f);
+            constexpr DWORD kStateBorderColor = 0xFF8B95A1;
             if (isToday) {
-                DrawAntiAliasedRoundedRect(hDC, stateRc, stateCornerRadius, m_clrToday);
+                DrawAntiAliasedRoundedRect(hDC, stateRc, stateCornerRadius,
+                                           m_clrToday,
+                                           isSelected ? kStateBorderColor : 0x00000000,
+                                           GetStateSelectionBorderWidth(hDC));
             } else if (isSelected) {
                 DrawAntiAliasedRoundedRect(hDC, stateRc, stateCornerRadius,
-                                           0x00000000, 0xFF8B95A1, 2.0f);
+                                           0x00000000, kStateBorderColor, GetStateSelectionBorderWidth(hDC));
             } else if (isHover) {
                 RECT hoverRc = stateRc;
                 InflateRect(&hoverRc, -1, -1);
@@ -284,38 +341,59 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
             textRc.bottom -= 12;
             DrawTextW(hDC, dayText, -1, &textRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-            // 绘制农历小字
-            {
+            bool shouldShowSubText = m_showLunar || m_showHolidays;
+            if (shouldShowSubText) {
+                // 绘制农历/节日小字
+                std::wstring lunarText;
                 auto lunar = LunarConverter::solarToLunar(dy, dm, dd);
-                std::wstring lunarText = LunarConverter::lunarDayString(lunar.day);
-                // 如果是初一，显示月名
-                if (lunar.day == 1) {
-                    lunarText = LunarConverter::lunarMonthString(lunar.month);
+                bool hasLunarSource = m_showLunar;
+                if (m_showLunar) {
+                    lunarText = LunarConverter::lunarDayString(lunar.day);
+                    // 如果是初一，显示月名
+                    if (lunar.day == 1) {
+                        lunarText = LunarConverter::lunarMonthString(lunar.month);
+                    }
                 }
 
                 // 检查节日
                 auto holidayName = Holidays::holidayName(dy, dm, dd);
-                if (isStatutoryHoliday && Holidays::isStatutoryHolidayStart(dy, dm, dd)) {
-                    lunarText = statutoryHoliday;
-                } else if (!holidayName.empty()) {
-                    lunarText = holidayName;
+                if (m_showHolidays) {
+                    if (isStatutoryHoliday && Holidays::isStatutoryHolidayStart(dy, dm, dd)) {
+                        lunarText = statutoryHoliday;
+                        hasLunarSource = true;
+                    } else if (!holidayName.empty()) {
+                        lunarText = holidayName;
+                        hasLunarSource = true;
+                    } else if (!m_showLunar) {
+                        hasLunarSource = false;
+                        lunarText.clear();
+                    }
                 }
 
-                const bool hasMultipleHolidays = lunarText.find(L'\n') != std::wstring::npos;
-                SelectObject(hDC, hasMultipleHolidays ? hFontHoliday : hFontSmall);
-                DWORD lunarColor = holidayName.empty() ? 0xFF8B95A1 : 0xFF3D8FEF;
-                SetTextColor(hDC, isToday ? ARGB2COLORREF(0xFFFFFFFF) : ARGB2COLORREF(lunarColor));
-                RECT lunarRc = cellRc;
-                lunarRc.top = cy + 2;
-                lunarRc.bottom -= 2;
-                DrawTextW(hDC, lunarText.c_str(), -1, &lunarRc, DT_CENTER | DT_VCENTER | DT_WORDBREAK);
+                if (hasLunarSource) {
+                    const bool hasMultipleHolidays = lunarText.find(L'\n') != std::wstring::npos;
+                    SelectObject(hDC, hasMultipleHolidays ? hFontHoliday : hFontSmall);
+                    DWORD lunarColor = holidayName.empty() ? 0xFF8B95A1 : 0xFF3D8FEF;
+                    SetTextColor(hDC, isToday ? ARGB2COLORREF(0xFFFFFFFF) : ARGB2COLORREF(lunarColor));
+                    RECT lunarRc = cellRc;
+                    lunarRc.top = cy + 2;
+                    lunarRc.bottom -= 2;
+                    DrawTextW(hDC, lunarText.c_str(), -1, &lunarRc, DT_CENTER | DT_VCENTER | DT_WORDBREAK);
+                }
             }
 
             // 法定放假日角标：今天保持白色，其他日期使用红色“休”字便于扫描。
-            if (isStatutoryHoliday) {
+            if (m_showHolidays && isStatutoryHoliday) {
                 SelectObject(hDC, hFontHoliday);
                 SetTextColor(hDC, isToday ? RGB(255, 255, 255) : RGB(226, 85, 95));
-                RECT holidayRc = {cellRc.right - 18, cellRc.top + 1, cellRc.right - 1, cellRc.top + 17};
+                const int markerSize = 16;
+                const int markerInset = 4;
+                RECT holidayRc = {
+                    stateRc.right - markerSize - markerInset,
+                    stateRc.top + markerInset,
+                    stateRc.right - markerInset,
+                    stateRc.top + markerInset + markerSize
+                };
                 DrawTextW(hDC, L"休", -1, &holidayRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             }
 

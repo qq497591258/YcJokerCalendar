@@ -102,6 +102,47 @@ void SettingsManager::setFirstDayOfWeek(int day)
     setInt(L"Calendar", L"FirstDayOfWeek", day);
 }
 
+bool SettingsManager::showLunar() const
+{
+    return const_cast<SettingsManager*>(this)->getBool(L"Calendar", L"ShowLunar", true);
+}
+
+void SettingsManager::setShowLunar(bool show)
+{
+    setBool(L"Calendar", L"ShowLunar", show);
+}
+
+bool SettingsManager::showHolidays() const
+{
+    return const_cast<SettingsManager*>(this)->getBool(L"Calendar", L"ShowHolidays", true);
+}
+
+void SettingsManager::setShowHolidays(bool show)
+{
+    setBool(L"Calendar", L"ShowHolidays", show);
+}
+
+bool SettingsManager::minimizeToTray() const
+{
+    return const_cast<SettingsManager*>(this)->getBool(L"System", L"MinimizeToTray", true);
+}
+
+void SettingsManager::setMinimizeToTray(bool enabled)
+{
+    setBool(L"System", L"MinimizeToTray", enabled);
+}
+
+int SettingsManager::uiOpacity() const
+{
+    return const_cast<SettingsManager*>(this)->getInt(L"Appearance", L"Opacity", 100);
+}
+
+void SettingsManager::setUIOpacity(int opacity)
+{
+    int clamped = max(50, min(100, opacity));
+    setInt(L"Appearance", L"Opacity", clamped);
+}
+
 std::wstring SettingsManager::theme() const
 {
     return const_cast<SettingsManager*>(this)->getString(L"Appearance", L"Theme", L"light");
@@ -132,6 +173,26 @@ void SettingsManager::setAutoStart(bool enabled)
     setBool(L"System", L"AutoStart", enabled);
 }
 
+int SettingsManager::defaultReminderMinutes() const
+{
+    return const_cast<SettingsManager*>(this)->getInt(L"Reminder", L"DefaultMinutes", 15);
+}
+
+void SettingsManager::setDefaultReminderMinutes(int minutes)
+{
+    setInt(L"Reminder", L"DefaultMinutes", minutes);
+}
+
+bool SettingsManager::reminderSoundEnabled() const
+{
+    return const_cast<SettingsManager*>(this)->getBool(L"Reminder", L"Sound", true);
+}
+
+void SettingsManager::setReminderSoundEnabled(bool enabled)
+{
+    setBool(L"Reminder", L"Sound", enabled);
+}
+
 bool SettingsManager::hookEnabled() const
 {
     return const_cast<SettingsManager*>(this)->getBool(L"Hook", L"Enabled", true);
@@ -140,6 +201,16 @@ bool SettingsManager::hookEnabled() const
 void SettingsManager::setHookEnabled(bool enabled)
 {
     setBool(L"Hook", L"Enabled", enabled);
+}
+
+bool SettingsManager::hookForceSecond() const
+{
+    return const_cast<SettingsManager*>(this)->getBool(L"Hook", L"ForceSecond", false);
+}
+
+void SettingsManager::setHookForceSecond(bool enabled)
+{
+    setBool(L"Hook", L"ForceSecond", enabled);
 }
 
 std::wstring SettingsManager::timeLineTemplate() const

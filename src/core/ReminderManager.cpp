@@ -5,6 +5,7 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <mmsystem.h>
 #include <ctime>
 #include <algorithm>
 
@@ -24,19 +25,32 @@ void ReminderManager::start(HWND hwndOwner)
 {
     if (m_running) return;
     m_hwndTimer = hwndOwner;
-    m_timerId = SetTimer(hwndOwner, REMINDER_TIMER_ID, 60000, nullptr);
+    m_timerId = SetTimer(m_hwndTimer, REMINDER_TIMER_ID, 60000, nullptr);
+
+    // 兜底：若传入窗口不可用，使用当前线程消息队列接收 WM_TIMER。
+    if (!m_timerId && !IsWindow(hwndOwner)) {
+        m_hwndTimer = nullptr;
+        m_timerId = SetTimer(nullptr, REMINDER_TIMER_ID, 60000, nullptr);
+    }
+
+    if (!m_timerId) return;
+
     m_running = true;
     checkReminders();
 }
 
 void ReminderManager::stop()
 {
-    if (m_running && m_hwndTimer && m_timerId) {
-        KillTimer(m_hwndTimer, m_timerId);
+    if (m_running && m_timerId) {
+        if (m_hwndTimer && IsWindow(m_hwndTimer)) {
+            KillTimer(m_hwndTimer, m_timerId);
+        } else {
+            KillTimer(nullptr, m_timerId);
+        }
         m_timerId = 0;
-        m_hwndTimer = nullptr;
     }
     m_running = false;
+    m_hwndTimer = nullptr;
 }
 
 void ReminderManager::checkReminders()
@@ -106,5 +120,9 @@ void ReminderManager::showReminder(const Event& event)
         onReminderTriggered(title, msg);
     } else {
         MessageBoxW(nullptr, msg.c_str(), title.c_str(), MB_OK | MB_ICONINFORMATION);
+    }
+
+    if (SettingsManager::instance().reminderSoundEnabled()) {
+        PlaySoundW(L"SystemAsterisk", nullptr, SND_ALIAS | SND_ASYNC | SND_SYSTEM);
     }
 }

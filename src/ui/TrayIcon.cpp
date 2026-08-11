@@ -81,7 +81,11 @@ void TrayIcon::handleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam)
     case WM_LBUTTONDBLCLK:
         if (onShowClicked) onShowClicked();
         break;
+    case WM_RBUTTONDOWN:
     case WM_RBUTTONUP:
+        showContextMenu();
+        break;
+    case WM_CONTEXTMENU:
         showContextMenu();
         break;
     }
@@ -95,6 +99,11 @@ void TrayIcon::showContextMenu()
 void TrayIcon::showContextMenu(HWND foregroundHwnd)
 {
     if (!m_hMenu || !m_hwndOwner) return;
+    if (!m_visible) {
+        if (!show()) {
+            return;
+        }
+    }
 
     if (onMenuActiveChanged) onMenuActiveChanged(true);
 
@@ -113,19 +122,22 @@ void TrayIcon::showContextMenu(HWND foregroundHwnd)
 
     POINT pt;
     GetCursorPos(&pt);
+    HWND fgWindow = GetForegroundWindow();
     if (foregroundHwnd && IsWindow(foregroundHwnd)) {
-        SetForegroundWindow(foregroundHwnd);
-    } else {
-        HWND hwndForeground = GetForegroundWindow();
-        if (hwndForeground) {
-            SetForegroundWindow(hwndForeground);
-        } else {
-            SetForegroundWindow(m_hwndOwner);
-        }
+        fgWindow = foregroundHwnd;
     }
-    UINT cmd = TrackPopupMenu(m_hMenu, TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD,
-        pt.x, pt.y, 0, m_hwndOwner, nullptr);
-    PostMessageW(m_hwndOwner, WM_NULL, 0, 0);
+    if (!fgWindow || !IsWindow(fgWindow)) {
+        fgWindow = m_hwndOwner;
+    }
+    if (fgWindow && IsWindow(fgWindow)) {
+        SetForegroundWindow(fgWindow);
+    }
+    HWND menuTrackOwner = m_hwndOwner;
+    UINT cmd = TrackPopupMenu(m_hMenu, TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD | TPM_LEFTALIGN,
+        pt.x, pt.y, 0, menuTrackOwner, nullptr);
+    if (m_hwndOwner) {
+        PostMessageW(m_hwndOwner, WM_NULL, 0, 0);
+    }
 
     // 通知 Hook DLL：菜单已关闭，恢复鼠标拦截
     hMap = OpenFileMappingW(FILE_MAP_WRITE, FALSE, L"YcJokerHookConfig");
@@ -140,6 +152,26 @@ void TrayIcon::showContextMenu(HWND foregroundHwnd)
         CloseHandle(hMap);
     }
     if (onMenuActiveChanged) onMenuActiveChanged(false);
+
+    if (cmd == 0) {
+        return;
+    }
+
+    if (cmd == ID_EXIT) {
+        if (onExitClicked) {
+            onExitClicked();
+        }
+        if (m_hwndOwner) {
+            PostMessageW(m_hwndOwner, kMenuCommandMessage, static_cast<WPARAM>(ID_EXIT), 0);
+        }
+        return;
+    }
+
+    bool posted = false;
+    if (m_hwndOwner && IsWindow(m_hwndOwner)) {
+        posted = (PostMessageW(m_hwndOwner, kMenuCommandMessage, static_cast<WPARAM>(cmd), 0) != 0);
+    }
+    if (posted) return;
 
     switch (cmd) {
     case ID_SHOW:

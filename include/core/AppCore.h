@@ -37,6 +37,7 @@ private:
     void showClockContextMenu();
     void onTrayActivated();
     void onShowSettings();
+    void restoreHookIfNeeded();
 
     MainWindow *m_mainWindow = nullptr;
     TrayIcon *m_trayIcon = nullptr;
@@ -47,6 +48,7 @@ private:
     HookManager *m_hookManager = nullptr;
 
     bool m_isShuttingDown = false;
+    UINT m_taskbarCreatedMsg = 0;
 
     HWND m_hwndMsg = nullptr;  // 消息窗口句柄（用于接收 WM_HOTKEY 等）
     static LRESULT CALLBACK MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);

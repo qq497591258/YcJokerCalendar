@@ -9,6 +9,8 @@
 class TrayIcon
 {
 public:
+    static constexpr UINT kMenuCommandMessage = WM_APP + 103;
+
     enum MenuItemID {
         ID_SHOW = 1001,
         ID_SETTINGS = 1002,

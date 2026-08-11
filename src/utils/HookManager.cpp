@@ -215,6 +215,14 @@ void HookManager::writeConfig(const SettingsManager* settings)
     } else {
         pCfg->dwFlags &= ~YCJOKER_FLAG_ENABLED;
     }
+
+    if (settings->hookForceSecond()) {
+        pCfg->dwFlags |= YCJOKER_FLAG_FORCE_SECOND;
+    } else {
+        pCfg->dwFlags &= ~YCJOKER_FLAG_FORCE_SECOND;
+    }
+
+    pCfg->bMenuActive = isMenuActive() ? 1 : 0;
     
     // 版本号递增，触发 DLL 重新加载配置
     pCfg->dwVersion++;
@@ -534,10 +542,13 @@ static LRESULT CALLBACK LowLevelMouseProc(int nCode, WPARAM wParam, LPARAM lPara
             MSLLHOOKSTRUCT* pMouse = reinterpret_cast<MSLLHOOKSTRUCT*>(lParam);
             if (IsPointInClockArea(pMouse->pt.x, pMouse->pt.y)) {
                 if (g_pHookMgr->isMenuActive()) {
-                    // 菜单期间的时钟点击统一由 UI 线程关闭菜单并处理，
-                    // 避免把输入放行给 Windows 时钟。
-                    PostMessageW(g_pHookMgr->m_hwndMsg, WM_APP + 2, wParam, 0);
-                    return 1;
+                    // 菜单打开期间：保留右键关闭/取消流程，左键交给菜单项处理，
+                    // 避免系统菜单项被拦截导致“退出”按钮无效。
+                    if (wParam == WM_RBUTTONDOWN) {
+                        PostMessageW(g_pHookMgr->m_hwndMsg, WM_APP + 2, wParam, 0);
+                        return 1;
+                    }
+                    return CallNextHookEx(nullptr, nCode, wParam, lParam);
                 }
                 if (wParam == WM_LBUTTONDOWN) {
                     PostMessageW(g_pHookMgr->m_hwndMsg, WM_USER + 100, 0, 0);

@@ -21,6 +21,8 @@ public:
     void SetCurrentMonth(int year, int month);
     void SetEventDates(const std::set<std::wstring>& dates);
     void SetFirstDayOfWeek(int day);  // 1=Monday, 7=Sunday
+    void SetShowLunar(bool show);
+    void SetShowHolidays(bool show);
     void GoToToday();
 
     int selectedYear() const { return m_selectedYear; }
@@ -55,6 +57,8 @@ private:
     int m_hoverMonth = 0;
     int m_hoverYear = 0;
     int m_firstDayOfWeek = 1;  // Monday
+    bool m_showLunar = true;
+    bool m_showHolidays = true;
     std::set<std::wstring> m_eventDates;
 
     // 布局参数：调整 m_cellHeight 后，同时将 skin/main.xml 的 CalendarGrid height 设为 m_cellHeight * 6。

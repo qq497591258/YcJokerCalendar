@@ -110,6 +110,37 @@ YcJokerInjector.exe uninstall
 - 已同步年份记录在数据库中，不会重复下载。
 - 无网络、服务端错误或接口限流时，本轮更新会停止，不影响本地日历和已缓存数据。
 
+## 农历信息缓存脚本（真实数据）
+
+本项目使用 `tools/sync_lunar_info_cache.py` 离线抓取/更新农历扩展字段，写入数据库中的 `lunar_info_cache` 表，用于日历主界面的“农历详情”展示。
+
+示例命令（默认使用 120 次/分钟频控、2007-01-01 至 2026-12-31，并支持断点续跑）：
+
+```bat
+python tools/sync_lunar_info_cache.py ^
+  --id 10019943 ^
+  --key 18e1c46e86ef8e725694b2cbada17f38 ^
+  --db build-release\ycjoker.db ^
+  --start 2007-01-01 ^
+  --end 2026-12-31 ^
+  --qpm 120
+```
+
+参数说明：
+
+- `--id`：接口盒子账号 `id`
+- `--key`：接口盒子账号 `key`
+- `--db`：目标 SQLite 文件，建议指向 `build-release\\ycjoker.db`
+- `--start` / `--end`：抓取日期区间（`YYYY-MM-DD`）
+- `--qpm`：每分钟最大请求次数（默认 `120`）
+- `--timeout`：单次请求超时秒数（默认 `20`）
+- `--max-retries`：失败重试次数（默认 `6`）
+- `--resume`：默认开启，开启断点续跑；可用 `--no-resume` 关闭
+- `--force-update`：已有数据仍重新请求并覆盖
+- `--log-every`：每隔 N 条输出一次进度日志（默认 `1`）
+
+同步完成后，启动主程序会自动读取数据库中的缓存；若对应日期无数据，则农历详情显示为空并回退为简短文本。
+
 ## 数据文件
 
 运行后，主程序同目录会生成：

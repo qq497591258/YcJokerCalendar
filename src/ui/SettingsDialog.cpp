@@ -87,23 +87,23 @@ void SettingsDialog::switchTab(int index)
     if (!m_pTabLayout) return;
     m_pTabLayout->SelectItem(index);
 
-    // 选中态样式：蓝底白字
+    // 选中态样式：主色高亮
     auto setActive = [](DuiLib::CButtonUI* btn) {
         if (!btn) return;
-        btn->SetTextColor(0xFFFFFFFF);
-        btn->SetHotTextColor(0xFFFFFFFF);
-        btn->SetPushedTextColor(0xFFFFFFFF);
-        btn->SetBkColor(0xFF4488F0);
-        btn->SetHotBkColor(0xFF3377E0);
+        btn->SetTextColor(0xFF1E293B);
+        btn->SetHotTextColor(0xFF0F172A);
+        btn->SetPushedTextColor(0xFF0F172A);
+        btn->SetBkColor(0xFFE2E8F0);
+        btn->SetHotBkColor(0xFFDBEAFE);
     };
-    // 非选中态样式：灰底深字
+    // 非选中态样式：清晰中性底
     auto setInactive = [](DuiLib::CButtonUI* btn) {
         if (!btn) return;
-        btn->SetTextColor(0xFF666666);
-        btn->SetHotTextColor(0xFF333333);
-        btn->SetPushedTextColor(0xFF1A1A1A);
-        btn->SetBkColor(0xFFF0F0F0);
-        btn->SetHotBkColor(0xFFE8E8E8);
+        btn->SetTextColor(0xFF6B7280);
+        btn->SetHotTextColor(0xFF334155);
+        btn->SetPushedTextColor(0xFF111827);
+        btn->SetBkColor(0x00FFFFFF);
+        btn->SetHotBkColor(0xFFF8FAFC);
     };
 
     DuiLib::CButtonUI* tabs[] = { m_pCalendarTab, m_pAppearanceTab, m_pSystemTab,
@@ -123,8 +123,25 @@ void SettingsDialog::loadSettings()
     // Calendar settings
     auto pFirstDay = static_cast<DuiLib::CComboUI*>(m_PaintManager.FindControl(L"FirstDayCombo"));
     if (pFirstDay) {
-        int firstDay = m_settings->getInt(L"Calendar", L"FirstDayOfWeek", 0);
-        pFirstDay->SelectItem(firstDay);
+        int firstDay = m_settings->getInt(L"Calendar", L"FirstDayOfWeek", 1);
+        pFirstDay->SelectItem(firstDay == 7 ? 1 : 0);
+    }
+
+    auto pTheme = static_cast<DuiLib::CComboUI*>(m_PaintManager.FindControl(L"ThemeCombo"));
+    if (pTheme) {
+        const std::wstring theme = m_settings->theme();
+        int themeIndex = 0;
+        if (theme == L"dark") {
+            themeIndex = 1;
+        } else if (theme == L"system") {
+            themeIndex = 2;
+        }
+        pTheme->SelectItem(themeIndex);
+    }
+
+    auto pOpacity = static_cast<DuiLib::CSliderUI*>(m_PaintManager.FindControl(L"OpacitySlider"));
+    if (pOpacity) {
+        pOpacity->SetValue(m_settings->uiOpacity());
     }
 
     auto pShowLunar = static_cast<DuiLib::CCheckBoxUI*>(m_PaintManager.FindControl(L"ShowLunarCheck"));
@@ -135,6 +152,11 @@ void SettingsDialog::loadSettings()
     auto pShowHolidays = static_cast<DuiLib::CCheckBoxUI*>(m_PaintManager.FindControl(L"ShowHolidaysCheck"));
     if (pShowHolidays) {
         pShowHolidays->Selected(m_settings->getBool(L"Calendar", L"ShowHolidays", true));
+    }
+
+    auto pLunarCompactMode = static_cast<DuiLib::CCheckBoxUI*>(m_PaintManager.FindControl(L"LunarCompactModeCheck"));
+    if (pLunarCompactMode) {
+        pLunarCompactMode->Selected(m_settings->getBool(L"Lunar", L"CompactMode", false));
     }
 
     // System settings
@@ -148,15 +170,44 @@ void SettingsDialog::loadSettings()
         pMinimizeToTray->Selected(m_settings->getBool(L"System", L"MinimizeToTray", true));
     }
 
+    auto pHotkey = static_cast<DuiLib::CEditUI*>(m_PaintManager.FindControl(L"HotkeyEdit"));
+    if (pHotkey) {
+        pHotkey->SetText(m_settings->hotkeySequence().c_str());
+    }
+
+    auto pDefaultReminder = static_cast<DuiLib::CComboUI*>(m_PaintManager.FindControl(L"DefaultReminderCombo"));
+    if (pDefaultReminder) {
+        const int defaultReminder = m_settings->defaultReminderMinutes();
+        int reminderIndex = 0;
+        if (defaultReminder == 5) {
+            reminderIndex = 1;
+        } else if (defaultReminder == 15) {
+            reminderIndex = 2;
+        } else if (defaultReminder == 30) {
+            reminderIndex = 3;
+        } else if (defaultReminder == 60) {
+            reminderIndex = 4;
+        }
+        pDefaultReminder->SelectItem(reminderIndex);
+    }
+
+    auto pReminderSound = static_cast<DuiLib::CCheckBoxUI*>(m_PaintManager.FindControl(L"ReminderSoundCheck"));
+    if (pReminderSound) {
+        pReminderSound->Selected(m_settings->reminderSoundEnabled());
+    }
+
     // Hook settings
     auto pEnableHook = static_cast<DuiLib::CCheckBoxUI*>(m_PaintManager.FindControl(L"EnableHookCheck"));
     if (pEnableHook) {
         pEnableHook->Selected(m_settings->getBool(L"Hook", L"Enabled", true));
     }
 
-    // Format templates
-    auto defaults = DateTimeFormatter::defaultTemplates();
+    auto pHookForceSecond = static_cast<DuiLib::CCheckBoxUI*>(m_PaintManager.FindControl(L"HookForceSecondCheck"));
+    if (pHookForceSecond) {
+        pHookForceSecond->Selected(m_settings->hookForceSecond());
+    }
 
+    // Format templates
     auto pTimeTmpl = static_cast<DuiLib::CEditUI*>(m_PaintManager.FindControl(L"TimeTemplateEdit"));
     if (pTimeTmpl) {
         pTimeTmpl->SetText(m_settings->timeLineTemplate().c_str());
@@ -213,7 +264,24 @@ void SettingsDialog::saveSettings()
 
     auto pFirstDay = static_cast<DuiLib::CComboUI*>(m_PaintManager.FindControl(L"FirstDayCombo"));
     if (pFirstDay) {
-        m_settings->setInt(L"Calendar", L"FirstDayOfWeek", pFirstDay->GetCurSel());
+        m_settings->setInt(L"Calendar", L"FirstDayOfWeek", pFirstDay->GetCurSel() == 1 ? 7 : 1);
+    }
+
+    auto pTheme = static_cast<DuiLib::CComboUI*>(m_PaintManager.FindControl(L"ThemeCombo"));
+    if (pTheme) {
+        const int selected = pTheme->GetCurSel();
+        if (selected == 1) {
+            m_settings->setTheme(L"dark");
+        } else if (selected == 2) {
+            m_settings->setTheme(L"system");
+        } else {
+            m_settings->setTheme(L"light");
+        }
+    }
+
+    auto pOpacity = static_cast<DuiLib::CSliderUI*>(m_PaintManager.FindControl(L"OpacitySlider"));
+    if (pOpacity) {
+        m_settings->setUIOpacity(pOpacity->GetValue());
     }
 
     auto pShowLunar = static_cast<DuiLib::CCheckBoxUI*>(m_PaintManager.FindControl(L"ShowLunarCheck"));
@@ -226,6 +294,11 @@ void SettingsDialog::saveSettings()
         m_settings->setBool(L"Calendar", L"ShowHolidays", pShowHolidays->IsSelected());
     }
 
+    auto pLunarCompactMode = static_cast<DuiLib::CCheckBoxUI*>(m_PaintManager.FindControl(L"LunarCompactModeCheck"));
+    if (pLunarCompactMode) {
+        m_settings->setBool(L"Lunar", L"CompactMode", pLunarCompactMode->IsSelected());
+    }
+
     auto pAutoStart = static_cast<DuiLib::CCheckBoxUI*>(m_PaintManager.FindControl(L"AutoStartCheck"));
     if (pAutoStart) {
         m_settings->setBool(L"System", L"AutoStart", pAutoStart->IsSelected());
@@ -236,9 +309,43 @@ void SettingsDialog::saveSettings()
         m_settings->setBool(L"System", L"MinimizeToTray", pMinimizeToTray->IsSelected());
     }
 
+    auto pHotkey = static_cast<DuiLib::CEditUI*>(m_PaintManager.FindControl(L"HotkeyEdit"));
+    if (pHotkey) {
+        const auto hotkeyText = pHotkey->GetText().GetData();
+        if (hotkeyText) {
+            m_settings->setHotkeySequence(hotkeyText);
+        }
+    }
+
+    auto pDefaultReminder = static_cast<DuiLib::CComboUI*>(m_PaintManager.FindControl(L"DefaultReminderCombo"));
+    if (pDefaultReminder) {
+        const int selected = pDefaultReminder->GetCurSel();
+        int minutes = 0;
+        if (selected == 1) {
+            minutes = 5;
+        } else if (selected == 2) {
+            minutes = 15;
+        } else if (selected == 3) {
+            minutes = 30;
+        } else if (selected == 4) {
+            minutes = 60;
+        }
+        m_settings->setDefaultReminderMinutes(minutes);
+    }
+
+    auto pReminderSound = static_cast<DuiLib::CCheckBoxUI*>(m_PaintManager.FindControl(L"ReminderSoundCheck"));
+    if (pReminderSound) {
+        m_settings->setReminderSoundEnabled(pReminderSound->IsSelected());
+    }
+
     auto pEnableHook = static_cast<DuiLib::CCheckBoxUI*>(m_PaintManager.FindControl(L"EnableHookCheck"));
     if (pEnableHook) {
         m_settings->setBool(L"Hook", L"Enabled", pEnableHook->IsSelected());
+    }
+
+    auto pHookForceSecond = static_cast<DuiLib::CCheckBoxUI*>(m_PaintManager.FindControl(L"HookForceSecondCheck"));
+    if (pHookForceSecond) {
+        m_settings->setHookForceSecond(pHookForceSecond->IsSelected());
     }
 
     // Format templates

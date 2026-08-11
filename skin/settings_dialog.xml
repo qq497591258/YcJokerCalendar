@@ -1,203 +1,292 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Window size="500,700" sizebox="4,4,4,4" caption="0,0,500,40"
-        roundcorner="10,10" bkcolor="#FFFFFFFF">
-  <Font id="0" name="Microsoft YaHei UI" size="13" />
-  <Font id="1" name="Microsoft YaHei UI" size="15" bold="true"/>
-  <Font id="2" name="Microsoft YaHei UI" size="12" />
-  <Font id="3" name="Microsoft YaHei UI" size="11" />
-  <Font id="4" name="Microsoft YaHei UI" size="13" bold="true"/>
-  
-  <VerticalLayout padding="0,0,0,0" bkcolor="#FFFFFFFF">
-    <!-- 标题栏 -->
-    <HorizontalLayout height="40" inset="20,0,16,0">
-      <Label font="1" text="设置" textcolor="#FF1A1A1A" padding="0,10,0,0"/>
-      <Button name="CloseBtn" width="32" height="32" text="✕" font="0"
-              align="center" textcolor="#FF999999" hottextcolor="#FFE84040" 
-              pushedtextcolor="#FFCC3333" padding="0,4,0,0"/>
-    </HorizontalLayout>
-    
-    <!-- Tab 按钮栏（顶部） -->
-    <HorizontalLayout name="TabBar" height="38" inset="16,0,16,0">
-      <Button name="CalendarTabBtn" text="日历" font="4" width="68" height="34"
-              align="center" normaltextcolor="#FFFFFFFF" hottextcolor="#FFFFFFFF"
-              pushedtextcolor="#FFFFFFFF" 
-              bkcolor="#FF4488F0" hotbkcolor="#FF3377E0"
-              pushedbkcolor="#FF2266D0" roundcorner="6,6" />
-      <Control width="4" />
-      <Button name="AppearanceTabBtn" text="外观" font="0" width="68" height="34"
-              align="center" normaltextcolor="#FF666666" hottextcolor="#FF333333"
-              pushedtextcolor="#FF1A1A1A" bkcolor="#FFF0F0F0" hotbkcolor="#FFE8E8E8"
-              roundcorner="6,6" />
-      <Control width="4" />
-      <Button name="SystemTabBtn" text="系统" font="0" width="68" height="34"
-              align="center" normaltextcolor="#FF666666" hottextcolor="#FF333333"
-              pushedtextcolor="#FF1A1A1A" bkcolor="#FFF0F0F0" hotbkcolor="#FFE8E8E8"
-              roundcorner="6,6" />
-      <Control width="4" />
-      <Button name="ReminderTabBtn" text="提醒" font="0" width="68" height="34"
-              align="center" normaltextcolor="#FF666666" hottextcolor="#FF333333"
-              pushedtextcolor="#FF1A1A1A" bkcolor="#FFF0F0F0" hotbkcolor="#FFE8E8E8"
-              roundcorner="6,6" />
-      <Control width="4" />
-      <Button name="FormatTabBtn" text="格式" font="0" width="68" height="34"
-              align="center" normaltextcolor="#FF666666" hottextcolor="#FF333333"
-              pushedtextcolor="#FF1A1A1A" bkcolor="#FFF0F0F0" hotbkcolor="#FFE8E8E8"
-              roundcorner="6,6" />
-      <Control width="4" />
-      <Button name="HookTabBtn" text="Hook" font="0" width="68" height="34"
-              align="center" normaltextcolor="#FF666666" hottextcolor="#FF333333"
-              pushedtextcolor="#FF1A1A1A" bkcolor="#FFF0F0F0" hotbkcolor="#FFE8E8E8"
-              roundcorner="6,6" />
-    </HorizontalLayout>
-    
-    <!-- 分隔线 -->
-    <Control height="1" bkcolor="#FFEAEAEA" />
-    
-    <!-- Tab 内容区 -->
-    <TabLayout name="SettingsTabLayout" padding="20,16,20,8">
-      
-      <!-- 日历设置 -->
-      <VerticalLayout name="CalendarTab" inset="0,0,0,0">
-        <HorizontalLayout height="36">
-          <Label width="90" text="每周开始" font="0" textcolor="#FF555555" padding="0,8,0,0"/>
-          <Combo name="FirstDayCombo" font="0" height="30" bkcolor="#FFF5F5F5">
-            <ListElement text="周一" data="1" selected="true" />
-            <ListElement text="周日" data="7" />
-          </Combo>
-        </HorizontalLayout>
-        <HorizontalLayout height="36" padding="0,6,0,0">
-          <Label width="90" text="显示农历" font="0" textcolor="#FF555555" padding="0,8,0,0"/>
-          <CheckBox name="ShowLunarCheck" font="0" textcolor="#FF333333" text="在日历中显示农历" selected="true" />
-        </HorizontalLayout>
-        <HorizontalLayout height="36" padding="0,6,0,0">
-          <Label width="90" text="显示假日" font="0" textcolor="#FF555555" padding="0,8,0,0"/>
-          <CheckBox name="ShowHolidaysCheck" font="0" textcolor="#FF333333" text="显示节假日标记" selected="true" />
-        </HorizontalLayout>
+<Window size="620,820" sizebox="4,4,4,4" caption="0,0,620,32" roundcorner="14,14" bkcolor="#F3F6FA">
+  <Font id="0" name="Microsoft YaHei UI" size="12" />
+  <Font id="1" name="Microsoft YaHei UI" size="20" bold="true"/>
+  <Font id="2" name="Microsoft YaHei UI" size="15" />
+  <Font id="3" name="Microsoft YaHei UI" size="12" />
+  <Font id="4" name="Microsoft YaHei UI" size="15" bold="true"/>
+  <Font id="5" name="Microsoft YaHei UI" size="13" bold="true"/>
+  <Font id="6" name="Microsoft YaHei UI" size="11" />
+
+  <VerticalLayout bkcolor="#F3F6FA">
+    <Control height="2" />
+
+    <VerticalLayout inset="16,0,16,0">
+      <HorizontalLayout height="34">
+        <VerticalLayout>
+          <Label text="设置中心" font="1" textcolor="#FF0F172A" />
+          <Label text="轻量、简洁、统一的偏好设置" font="3" textcolor="#FF64748B" />
+        </VerticalLayout>
+        <Control />
+        <Button name="CloseBtn" width="30" height="30" text="×" font="0"
+                align="center" textcolor="#FF94A3B8" hottextcolor="#FFD14343"
+                bkcolor="#00FFFFFF" hotbkcolor="#00FFFFFF"
+                roundcorner="15,15" />
+      </HorizontalLayout>
+    </VerticalLayout>
+
+    <Control height="6" />
+
+    <HorizontalLayout inset="16,0,16,0">
+      <!-- 左侧导航 -->
+      <VerticalLayout width="170" bkcolor="#FFFFFFFF" bordercolor="#E5EAF0" bordersize="1" roundcorner="12,12">
+        <Control height="12" />
+        <Label text="设置面板" font="3" textcolor="#FF64748B" padding="14,0,0,0" />
+        <Control height="10" />
+        <Button name="CalendarTabBtn" text="日历" font="5" width="142" height="34" align="left" />
+        <Control height="7" />
+        <Button name="AppearanceTabBtn" text="外观" font="5" width="142" height="34" align="left" />
+        <Control height="7" />
+        <Button name="SystemTabBtn" text="系统" font="5" width="142" height="34" align="left" />
+        <Control height="7" />
+        <Button name="ReminderTabBtn" text="提醒" font="5" width="142" height="34" align="left" />
+        <Control height="7" />
+        <Button name="FormatTabBtn" text="格式" font="5" width="142" height="34" align="left" />
+        <Control height="7" />
+        <Button name="HookTabBtn" text="Hook" font="5" width="142" height="34" align="left" />
+        <Control />
+        <Control height="10" />
       </VerticalLayout>
-      
-      <!-- 外观设置 -->
-      <VerticalLayout name="AppearanceTab" inset="0,0,0,0">
-        <HorizontalLayout height="36">
-          <Label width="90" text="主题" font="0" textcolor="#FF555555" padding="0,8,0,0"/>
-          <Combo name="ThemeCombo" font="0" height="30" bkcolor="#FFF5F5F5">
-            <ListElement text="浅色" data="light" selected="true" />
-            <ListElement text="深色" data="dark" />
-            <ListElement text="跟随系统" data="system" />
-          </Combo>
-        </HorizontalLayout>
-        <HorizontalLayout height="36" padding="0,6,0,0">
-          <Label width="90" text="透明度" font="0" textcolor="#FF555555" padding="0,8,0,0"/>
-          <Slider name="OpacitySlider" value="100" min="50" max="100" />
-        </HorizontalLayout>
-      </VerticalLayout>
-      
-      <!-- 系统设置 -->
-      <VerticalLayout name="SystemTab" inset="0,0,0,0">
-        <HorizontalLayout height="36">
-          <Label width="90" text="开机自启" font="0" textcolor="#FF555555" padding="0,8,0,0"/>
-          <CheckBox name="AutoStartCheck" font="0" textcolor="#FF333333" text="开机自动启动" />
-        </HorizontalLayout>
-        <HorizontalLayout height="36" padding="0,6,0,0">
-          <Label width="90" text="最小化" font="0" textcolor="#FF555555" padding="0,8,0,0"/>
-          <CheckBox name="MinimizeToTrayCheck" font="0" textcolor="#FF333333" text="关闭时最小化到托盘" selected="true" />
-        </HorizontalLayout>
-        <HorizontalLayout height="36" padding="0,6,0,0">
-          <Label width="90" text="热键" font="0" textcolor="#FF555555" padding="0,8,0,0"/>
-          <Edit name="HotkeyEdit" font="0" textcolor="#FF333333" bkcolor="#FFF5F5F5" 
-                padding="6,6,6,6" height="30" />
-        </HorizontalLayout>
-      </VerticalLayout>
-      
-      <!-- 提醒设置 -->
-      <VerticalLayout name="ReminderTab" inset="0,0,0,0">
-        <HorizontalLayout height="36">
-          <Label width="90" text="默认提醒" font="0" textcolor="#FF555555" padding="0,8,0,0"/>
-          <Combo name="DefaultReminderCombo" font="0" height="30" bkcolor="#FFF5F5F5">
-            <ListElement text="无" data="0" />
-            <ListElement text="5分钟前" data="5" />
-            <ListElement text="15分钟前" data="15" selected="true" />
-            <ListElement text="30分钟前" data="30" />
-            <ListElement text="1小时前" data="60" />
-          </Combo>
-        </HorizontalLayout>
-        <HorizontalLayout height="36" padding="0,6,0,0">
-          <Label width="90" text="提醒声音" font="0" textcolor="#FF555555" padding="0,8,0,0"/>
-          <CheckBox name="ReminderSoundCheck" font="0" textcolor="#FF333333" text="启用提醒声音" selected="true" />
-        </HorizontalLayout>
-      </VerticalLayout>
-      
-      <!-- 格式模板设置 -->
-      <VerticalLayout name="FormatTab" inset="0,0,0,0">
-        <Label text="可用变量（用 %变量名% 引用）" font="3" textcolor="#FF4488F0" />
-        <Text name="FormatVarsLabel" font="3" textcolor="#FF888888" multiline="true"
-              text="%时间% %时间秒% %时% %时2% %分% %分2%&#10;%日期% %年% %月% %月2% %日% %日2% %星期%&#10;%农历% %农历年% %生肖% %农历月% %农历日% %节气% %节日%"
-              height="56" padding="0,2,0,6" />
-        <Label text="时间行模板" font="3" textcolor="#FF999999" />
-        <Edit name="TimeTemplateEdit" font="0" textcolor="#FF333333" bkcolor="#FFF5F5F5" 
-              padding="6,6,6,6" height="30" />
-        <Label text="日期行模板" font="3" textcolor="#FF999999" padding="0,8,0,0" />
-        <Edit name="DateTemplateEdit" font="0" textcolor="#FF333333" bkcolor="#FFF5F5F5"
-              padding="6,6,6,6" height="30" />
-        <Label text="农历行模板" font="3" textcolor="#FF999999" padding="0,8,0,0" />
-        <Edit name="LunarTemplateEdit" font="0" textcolor="#FF333333" bkcolor="#FFF5F5F5"
-              padding="6,6,6,6" height="30" />
-        <Label text="提示模板" font="3" textcolor="#FF999999" padding="0,8,0,0" />
-        <Edit name="TooltipTemplateEdit" font="0" textcolor="#FF333333" bkcolor="#FFF5F5F5"
-              padding="6,6,6,6" height="30" />
-        <Label text="效果预览" font="3" textcolor="#FF999999" padding="0,10,0,4" />
-        <HorizontalLayout height="112">
-          <VerticalLayout inset="12,9,12,9" bkcolor="#FFF5F7FA" borderround="6,6">
-            <Label text="日历顶部" font="3" textcolor="#FF4488F0" />
-            <Label name="CalendarPreviewTime" height="28" font="4" textcolor="#FF172033" padding="0,3,0,0" />
-            <Label name="CalendarPreviewDate" height="22" font="3" textcolor="#FF667281" />
-            <Label name="CalendarPreviewLunar" font="3" textcolor="#FF8B95A1" />
-          </VerticalLayout>
-          <Control width="10" />
-          <VerticalLayout width="156" inset="12,9,12,9" bkcolor="#FF202124" borderround="6,6">
-            <Label text="任务栏右下角" font="3" align="right" textcolor="#FF9AA0A6" />
-            <Label name="ClockPreviewTime" height="31" font="4" align="right" textcolor="#FFFFFFFF" padding="0,6,0,0" />
-            <Label name="ClockPreviewDate" font="3" align="right" textcolor="#FFE8EAED" />
-          </VerticalLayout>
-        </HorizontalLayout>
-      </VerticalLayout>
-      
-      <!-- Hook 设置 -->
-      <VerticalLayout name="HookTab" inset="0,0,0,0">
-        <HorizontalLayout height="36">
-          <Label width="90" text="Hook" font="0" textcolor="#FF555555" padding="0,8,0,0"/>
-          <CheckBox name="EnableHookCheck" font="0" textcolor="#FF333333" text="启用时钟 Hook" selected="true" />
-        </HorizontalLayout>
-        <HorizontalLayout height="36" padding="0,6,0,0">
-          <Label width="90" text="强制秒刷" font="0" textcolor="#FF555555" padding="0,8,0,0"/>
-          <CheckBox name="HookForceSecondCheck" font="0" textcolor="#FF333333" text="每秒刷新时钟" />
-        </HorizontalLayout>
-        <HorizontalLayout height="40" padding="0,12,0,0">
-          <Button name="InjectBtn" width="90" height="32" text="注入 Hook" font="0"
-                  align="center" normaltextcolor="#FFFFFFFF" hottextcolor="#FFFFFFFF"
-                  bkcolor="#FF4488F0" hotbkcolor="#FF3377E0" pushedbkcolor="#FF2266D0"
-                  roundcorner="6,6" />
-          <Control width="10" />
-          <Button name="UninjectBtn" width="90" height="32" text="卸载 Hook" font="0"
-                  align="center" normaltextcolor="#FFE84040" hottextcolor="#FFCC3333"
-                  bkcolor="#FFFEE8E0" hotbkcolor="#FFFDD8C8"
-                  roundcorner="6,6" />
-        </HorizontalLayout>
-      </VerticalLayout>
-      
-    </TabLayout>
-    
-    <!-- 底部操作按钮 -->
-    <HorizontalLayout height="48" inset="20,0,20,12">
-      <Control />
-      <Button name="ApplyBtn" width="80" height="34" text="应用" font="0"
-              align="center" normaltextcolor="#FF555555" hottextcolor="#FF333333"
-              bkcolor="#FFF0F0F0" hotbkcolor="#FFE8E8E8"
-              roundcorner="6,6" />
+
       <Control width="10" />
-      <Button name="SaveBtn" width="80" height="34" text="保存" font="0"
-              align="center" normaltextcolor="#FFFFFFFF" hottextcolor="#FFFFFFFF"
-              bkcolor="#FF4488F0" hotbkcolor="#FF3377E0" pushedbkcolor="#FF2266D0"
-              roundcorner="6,6" />
+
+      <!-- 右侧内容 -->
+      <TabLayout name="SettingsTabLayout" width="436">
+        <!-- 日历 -->
+        <VerticalLayout name="CalendarTab">
+          <VerticalLayout bkcolor="#FFFFFFFF" bordercolor="#E5EAF0" bordersize="1" roundcorner="12,12">
+            <Control height="12" />
+            <Label text="日历显示" font="4" textcolor="#FF0F172A" padding="16,0,0,0" />
+            <Control height="10" />
+            <Control bkcolor="#EEF2F7" height="1" inset="16,0,16,0" />
+            <Control height="10" />
+            <HorizontalLayout inset="16,0,16,0" height="40" bkcolor="#FAFCFF">
+              <Label width="104" text="每周开始" font="0" textcolor="#FF475569" />
+              <Combo name="FirstDayCombo" font="0" height="30" bkcolor="#FFFDFEFF" />
+            </HorizontalLayout>
+            <Control height="8" />
+            <HorizontalLayout inset="16,0,16,0" height="40" bkcolor="#FAFCFF">
+              <Label width="104" text="显示农历" font="0" textcolor="#FF475569" />
+              <CheckBox name="ShowLunarCheck" font="0" textcolor="#FF334155" text="启用农历显示" selected="true" />
+            </HorizontalLayout>
+            <Control height="8" />
+            <HorizontalLayout inset="16,0,16,0" height="40" bkcolor="#FAFCFF">
+              <Label width="104" text="农历详情" font="0" textcolor="#FF475569" />
+              <CheckBox name="LunarCompactModeCheck" font="0" textcolor="#FF334155" text="精简显示（节日/宜忌优先）" />
+            </HorizontalLayout>
+            <Control height="8" />
+            <HorizontalLayout inset="16,0,16,12" height="40" bkcolor="#FAFCFF">
+              <Label width="104" text="显示假日" font="0" textcolor="#FF475569" />
+              <CheckBox name="ShowHolidaysCheck" font="0" textcolor="#FF334155" text="显示节假日标记" selected="true" />
+            </HorizontalLayout>
+          </VerticalLayout>
+        </VerticalLayout>
+
+        <!-- 外观 -->
+        <VerticalLayout name="AppearanceTab">
+          <VerticalLayout bkcolor="#FFFFFFFF" bordercolor="#E5EAF0" bordersize="1" roundcorner="12,12">
+            <Control height="12" />
+            <Label text="主题与透明度" font="4" textcolor="#FF0F172A" padding="16,0,0,0" />
+            <Control height="10" />
+            <Control bkcolor="#EEF2F7" height="1" inset="16,0,16,0" />
+            <Control height="10" />
+            <HorizontalLayout inset="16,0,16,0" height="40" bkcolor="#FAFCFF">
+              <Label width="104" text="主题" font="0" textcolor="#FF475569" />
+              <Combo name="ThemeCombo" font="0" height="30" bkcolor="#FFFDFEFF">
+                <ListElement text="浅色" data="light" selected="true" />
+                <ListElement text="深色" data="dark" />
+                <ListElement text="跟随系统" data="system" />
+              </Combo>
+            </HorizontalLayout>
+            <Control height="8" />
+            <HorizontalLayout inset="16,0,16,0" height="50" bkcolor="#FAFCFF">
+              <Label width="104" text="透明度" font="0" textcolor="#FF475569" />
+              <VerticalLayout>
+                <Slider name="OpacitySlider" value="100" min="50" max="100" />
+                <Label text="范围：50% ~ 100%" font="6" textcolor="#FF94A3B8" padding="4,4,0,0" />
+              </VerticalLayout>
+            </HorizontalLayout>
+            <Control height="10" />
+          </VerticalLayout>
+        </VerticalLayout>
+
+        <!-- 系统 -->
+        <VerticalLayout name="SystemTab">
+          <VerticalLayout bkcolor="#FFFFFFFF" bordercolor="#E5EAF0" bordersize="1" roundcorner="12,12">
+            <Control height="12" />
+            <Label text="运行行为" font="4" textcolor="#FF0F172A" padding="16,0,0,0" />
+            <Control height="10" />
+            <Control bkcolor="#EEF2F7" height="1" inset="16,0,16,0" />
+            <Control height="10" />
+            <HorizontalLayout inset="16,0,16,0" height="40" bkcolor="#FAFCFF">
+              <Label width="104" text="开机自启" font="0" textcolor="#FF475569" />
+              <CheckBox name="AutoStartCheck" font="0" textcolor="#FF334155" text="开机自动启动" />
+            </HorizontalLayout>
+            <Control height="8" />
+            <HorizontalLayout inset="16,0,16,0" height="40" bkcolor="#FAFCFF">
+              <Label width="104" text="关闭行为" font="0" textcolor="#FF475569" />
+              <CheckBox name="MinimizeToTrayCheck" font="0" textcolor="#FF334155" text="关闭时最小化到托盘" />
+            </HorizontalLayout>
+            <Control height="8" />
+            <HorizontalLayout inset="16,0,16,12" height="40" bkcolor="#FAFCFF">
+              <Label width="104" text="热键" font="0" textcolor="#FF475569" />
+              <Edit name="HotkeyEdit" font="0" textcolor="#FF334155" bkcolor="#FFFDFEFF" padding="8,4,8,4" height="30" />
+            </HorizontalLayout>
+          </VerticalLayout>
+        </VerticalLayout>
+
+        <!-- 提醒 -->
+        <VerticalLayout name="ReminderTab">
+          <VerticalLayout bkcolor="#FFFFFFFF" bordercolor="#E5EAF0" bordersize="1" roundcorner="12,12">
+            <Control height="12" />
+            <Label text="提醒策略" font="4" textcolor="#FF0F172A" padding="16,0,0,0" />
+            <Control height="10" />
+            <Control bkcolor="#EEF2F7" height="1" inset="16,0,16,0" />
+            <Control height="10" />
+            <HorizontalLayout inset="16,0,16,0" height="40" bkcolor="#FAFCFF">
+              <Label width="104" text="默认提醒" font="0" textcolor="#FF475569" />
+              <Combo name="DefaultReminderCombo" font="0" height="30" bkcolor="#FFFDFEFF" />
+            </HorizontalLayout>
+            <Control height="8" />
+            <HorizontalLayout inset="16,0,16,12" height="40" bkcolor="#FAFCFF">
+              <Label width="104" text="声音提示" font="0" textcolor="#FF475569" />
+              <CheckBox name="ReminderSoundCheck" font="0" textcolor="#FF334155" text="启用提醒音效" selected="true" />
+            </HorizontalLayout>
+          </VerticalLayout>
+        </VerticalLayout>
+
+        <!-- 格式 -->
+        <VerticalLayout name="FormatTab">
+          <VerticalLayout bkcolor="#FFFFFFFF" bordercolor="#E5EAF0" bordersize="1" roundcorner="12,12">
+            <Control height="12" />
+            <Label text="时间文本模板" font="4" textcolor="#FF0F172A" padding="16,0,0,0" />
+            <Control height="10" />
+            <Control bkcolor="#EEF2F7" height="1" inset="16,0,16,0" />
+            <Control height="8" />
+            <Label text="可用变量（%变量名%）" font="3" textcolor="#FF64748B" padding="16,0,10,0" />
+            <Label name="FormatVarsLabel" font="3" textcolor="#FF94A3B8" multiline="true"
+                   text="%时间% %时间秒% %时% %时2% %分% %分2%&#10;%日期% %年% %月% %月2% %日% %日2% %星期%&#10;%农历% %农历年% %生肖% %农历月% %农历日% %节气% %节日%"
+                   height="58" padding="16,2,16,8" />
+
+            <VerticalLayout inset="16,0,16,0">
+              <VerticalLayout bkcolor="#FFFFFF" bordercolor="#E5EAF0" bordersize="1" roundcorner="10,10">
+                <Control height="8" />
+                <Label text="时间行模板" font="3" textcolor="#FF64748B" padding="8,0,0,0" />
+                <Edit name="TimeTemplateEdit" font="0" textcolor="#FF334155" bkcolor="#FFFDFEFF"
+                      padding="8,4,8,4" height="30" />
+                <Control height="8" />
+              </VerticalLayout>
+            </VerticalLayout>
+            <Control height="8" />
+
+            <VerticalLayout inset="16,0,16,0">
+              <VerticalLayout bkcolor="#FFFFFF" bordercolor="#E5EAF0" bordersize="1" roundcorner="10,10">
+                <Control height="8" />
+                <Label text="日期行模板" font="3" textcolor="#FF64748B" padding="8,0,0,0" />
+                <Edit name="DateTemplateEdit" font="0" textcolor="#FF334155" bkcolor="#FFFDFEFF"
+                      padding="8,4,8,4" height="30" />
+                <Control height="8" />
+              </VerticalLayout>
+            </VerticalLayout>
+            <Control height="8" />
+
+            <VerticalLayout inset="16,0,16,0">
+              <VerticalLayout bkcolor="#FFFFFF" bordercolor="#E5EAF0" bordersize="1" roundcorner="10,10">
+                <Control height="8" />
+                <Label text="农历行模板" font="3" textcolor="#FF64748B" padding="8,0,0,0" />
+                <Edit name="LunarTemplateEdit" font="0" textcolor="#FF334155" bkcolor="#FFFDFEFF"
+                      padding="8,4,8,4" height="30" />
+                <Control height="8" />
+              </VerticalLayout>
+            </VerticalLayout>
+            <Control height="8" />
+
+            <VerticalLayout inset="16,0,16,0">
+              <VerticalLayout bkcolor="#FFFFFF" bordercolor="#E5EAF0" bordersize="1" roundcorner="10,10">
+                <Control height="8" />
+                <Label text="提示模板" font="3" textcolor="#FF64748B" padding="8,0,0,0" />
+                <Edit name="TooltipTemplateEdit" font="0" textcolor="#FF334155" bkcolor="#FFFDFEFF"
+                      padding="8,4,8,4" height="30" />
+                <Control height="8" />
+              </VerticalLayout>
+            </VerticalLayout>
+
+            <Control height="10" />
+            <Label text="效果预览" font="4" textcolor="#FF0F172A" padding="16,0,0,6" />
+            <HorizontalLayout inset="16,0,16,10" height="100">
+              <VerticalLayout bkcolor="#F8FAFC" bordercolor="#E5EAF0" bordersize="1" roundcorner="10,10" width="206">
+                <Control height="8" />
+                <Label text="日历顶部" font="3" textcolor="#FF6B7280" padding="12,0,0,4" />
+                <Label name="CalendarPreviewTime" height="24" font="2" textcolor="#FF172033" />
+                <Label name="CalendarPreviewDate" height="20" font="3" textcolor="#FF64748B" />
+                <Label name="CalendarPreviewLunar" font="3" textcolor="#FF94A3B8" />
+                <Control />
+              </VerticalLayout>
+              <Control width="10" />
+              <VerticalLayout width="174" bkcolor="#F8FAFF" bordercolor="#E5EAF0" bordersize="1" roundcorner="10,10">
+                <Control height="8" />
+                <Label text="任务栏右下角" font="3" align="right" textcolor="#FF64748B" padding="0,0,10,0" />
+                <Label name="ClockPreviewTime" height="34" font="4" align="right" textcolor="#FF334155" />
+                <Label name="ClockPreviewDate" font="3" align="right" textcolor="#FF64748B" padding="0,2,10,0" />
+                <Control />
+              </VerticalLayout>
+            </HorizontalLayout>
+          </VerticalLayout>
+        </VerticalLayout>
+
+        <!-- Hook -->
+        <VerticalLayout name="HookTab">
+          <VerticalLayout bkcolor="#FFFFFFFF" bordercolor="#E5EAF0" bordersize="1" roundcorner="12,12">
+            <Control height="12" />
+            <Label text="Hook 集成" font="4" textcolor="#FF0F172A" padding="16,0,0,0" />
+            <Label text="用于直接接管系统时钟区域，快速唤起日历与菜单。"
+                   font="3" textcolor="#FF64748B" padding="16,6,16,8" />
+            <Control bkcolor="#EEF2F7" height="1" inset="16,0,16,0" />
+            <Control height="10" />
+            <HorizontalLayout inset="16,0,16,0" height="40" bkcolor="#FAFCFF">
+              <Label width="104" text="Hook 开关" font="0" textcolor="#FF475569" />
+              <CheckBox name="EnableHookCheck" font="0" textcolor="#FF334155" text="启用时钟 Hook" selected="true" />
+            </HorizontalLayout>
+            <Control height="8" />
+            <HorizontalLayout inset="16,0,16,0" height="40" bkcolor="#FAFCFF">
+              <Label width="104" text="刷新策略" font="0" textcolor="#FF475569" />
+              <CheckBox name="HookForceSecondCheck" font="0" textcolor="#FF334155" text="强制每秒刷新" />
+            </HorizontalLayout>
+            <Control height="10" />
+            <Control bkcolor="#EEF2F7" height="1" inset="16,0,16,0" />
+            <Control height="8" />
+            <HorizontalLayout inset="16,0,16,12" height="40">
+              <Button name="InjectBtn" width="120" height="32" text="立即注入" font="0"
+                      align="center" normaltextcolor="#FF334155" hottextcolor="#FF1E293B"
+                      bkcolor="#E2E8F0" hotbkcolor="#D1DAE8" pushedbkcolor="#C7D2E3"
+                      roundcorner="8,8" />
+              <Control width="12" />
+              <Button name="UninjectBtn" width="120" height="32" text="卸载 Hook" font="0"
+                      align="center" normaltextcolor="#FF334155" hottextcolor="#FF1E293B"
+                      bkcolor="#E2E8F0" hotbkcolor="#D1DAE8" pushedbkcolor="#C7D2E3"
+                      roundcorner="8,8" />
+            </HorizontalLayout>
+            <Control height="12" />
+          </VerticalLayout>
+        </VerticalLayout>
+      </TabLayout>
     </HorizontalLayout>
+
+    <Control height="12" />
+
+    <HorizontalLayout height="52" inset="16,0,16,16">
+      <Control />
+      <Button name="ApplyBtn" width="102" height="32" text="应用" font="0"
+              align="center" textcolor="#FF475569" hottextcolor="#FF334155"
+              bkcolor="#F1F5F9" hotbkcolor="#E2E8F0"
+              roundcorner="8,8" />
+      <Control width="10" />
+      <Button name="SaveBtn" width="102" height="32" text="保存" font="0"
+              align="center" textcolor="#FF334155" hottextcolor="#FF1E293B"
+              bkcolor="#E2E8F0" hotbkcolor="#D1DAE8" pushedbkcolor="#C7D2E3"
+              roundcorner="8,8" />
+      <Control width="8" />
+    </HorizontalLayout>
+    <Control height="8" />
   </VerticalLayout>
 </Window>

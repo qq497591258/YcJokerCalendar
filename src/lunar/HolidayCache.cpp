@@ -227,7 +227,9 @@ void HolidayCache::refreshHistoricalYears()
 
     for (int year = kFirstHistoricalHolidayYear; year < now.wYear; ++year) {
         if (isYearDownloaded(year)) continue;
-        if (!downloadYear(year)) break;
+        if (!downloadYear(year)) {
+            continue;
+        }
 
         // 历史补齐仅在首次缺失时运行，间隔请求以减少触发服务端限流的概率。
         Sleep(300);

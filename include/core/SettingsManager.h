@@ -31,6 +31,18 @@ public:
     int firstDayOfWeek() const;
     void setFirstDayOfWeek(int day);
 
+    bool showLunar() const;
+    void setShowLunar(bool show);
+
+    bool showHolidays() const;
+    void setShowHolidays(bool show);
+
+    bool minimizeToTray() const;
+    void setMinimizeToTray(bool enabled);
+
+    int uiOpacity() const;
+    void setUIOpacity(int opacity);
+
     std::wstring theme() const;
     void setTheme(const std::wstring& theme);
 
@@ -40,8 +52,17 @@ public:
     bool autoStart() const;
     void setAutoStart(bool enabled);
 
+    int defaultReminderMinutes() const;
+    void setDefaultReminderMinutes(int minutes);
+
+    bool reminderSoundEnabled() const;
+    void setReminderSoundEnabled(bool enabled);
+
     bool hookEnabled() const;
     void setHookEnabled(bool enabled);
+
+    bool hookForceSecond() const;
+    void setHookForceSecond(bool enabled);
 
     std::wstring timeLineTemplate() const;
     void setTimeLineTemplate(const std::wstring& tmpl);

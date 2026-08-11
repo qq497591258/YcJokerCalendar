@@ -2,6 +2,7 @@
 #include "ui/MainWindow.h"
 #include "ui/TrayIcon.h"
 #include "ui/SettingsDialog.h"
+#include "ui/EventDialog.h"
 #include "lunar/HolidayCache.h"
 #include "core/SettingsManager.h"
 #include "core/ReminderManager.h"
@@ -12,11 +13,17 @@
 
 #include <windows.h>
 #include <commctrl.h>
+#include <wtsapi32.h>
 #include <cstdio>
+#include <string>
+#include <TlHelp32.h>
 
 namespace {
 constexpr UINT WM_SHOW_CLOCK_CONTEXT_MENU = WM_APP + 1;
 constexpr UINT WM_CANCEL_CLOCK_CONTEXT_MENU = WM_APP + 2;
+constexpr UINT TASKBAR_RECOVERY_TIMER_ID = WM_APP + 10;
+constexpr UINT TASKBAR_RECOVERY_INTERVAL_MS = 15000;
+void RefreshTaskbarClock();
 
 void RunInjectorCommand(const wchar_t* command)
 {
@@ -40,6 +47,87 @@ void RunInjectorCommand(const wchar_t* command)
         WaitForSingleObject(sei.hProcess, 5000);
         CloseHandle(sei.hProcess);
     }
+}
+
+bool IsExplorerHookDllLoaded()
+{
+    constexpr wchar_t kHookDllName[] = L"YcJokerHook.dll";
+    DWORD explorerPid = 0;
+    HANDLE processSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (processSnapshot == INVALID_HANDLE_VALUE) return false;
+
+    PROCESSENTRY32W pe = {};
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(processSnapshot, &pe)) {
+        do {
+            if (_wcsicmp(pe.szExeFile, L"explorer.exe") == 0) {
+                explorerPid = pe.th32ProcessID;
+                break;
+            }
+        } while (Process32NextW(processSnapshot, &pe));
+    }
+    CloseHandle(processSnapshot);
+    if (explorerPid == 0) return false;
+
+    HANDLE moduleSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, explorerPid);
+    if (moduleSnapshot == INVALID_HANDLE_VALUE) return false;
+
+    MODULEENTRY32W me = {};
+    me.dwSize = sizeof(me);
+    bool loaded = false;
+    if (Module32FirstW(moduleSnapshot, &me)) {
+        do {
+            if (_wcsicmp(me.szModule, kHookDllName) == 0 || _wcsicmp(me.szExePath, kHookDllName) == 0) {
+                loaded = true;
+                break;
+            }
+        } while (Module32NextW(moduleSnapshot, &me));
+    }
+    CloseHandle(moduleSnapshot);
+    return loaded;
+}
+
+void NudgeTaskbarClockRefresh()
+{
+    HWND hShellTray = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (!hShellTray) return;
+
+    HWND hTrayNotify = FindWindowExW(hShellTray, nullptr, L"TrayNotifyWnd", nullptr);
+
+    RefreshTaskbarClock();
+    SendMessageTimeoutW(hShellTray, WM_SETTINGCHANGE, 0,
+                        reinterpret_cast<LPARAM>(L"TraySettings"),
+                        SMTO_ABORTIFHUNG, 200, nullptr);
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0,
+                        reinterpret_cast<LPARAM>(L"TraySettings"),
+                        SMTO_ABORTIFHUNG, 200, nullptr);
+
+    if (hTrayNotify) {
+        SendMessageTimeoutW(hTrayNotify, WM_SETTINGCHANGE, 0,
+                            reinterpret_cast<LPARAM>(L"TraySettings"),
+                            SMTO_ABORTIFHUNG, 200, nullptr);
+        InvalidateRect(hTrayNotify, nullptr, TRUE);
+        UpdateWindow(hTrayNotify);
+    }
+
+    InvalidateRect(hShellTray, nullptr, TRUE);
+    UpdateWindow(hShellTray);
+    RedrawWindow(hShellTray, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+}
+
+bool EnsureHookUninstalled()
+{
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        if (!IsExplorerHookDllLoaded()) return true;
+        RunInjectorCommand(L"uninstall");
+        for (int waitTick = 0; waitTick < 8; ++waitTick) {
+            if (!IsExplorerHookDllLoaded()) return true;
+            Sleep(150);
+            RefreshTaskbarClock();
+        }
+    }
+
+    return !IsExplorerHookDllLoaded();
 }
 
 void RefreshTaskbarClock()
@@ -94,12 +182,62 @@ AppCore::~AppCore()
     s_instance = nullptr;
 }
 
+void AppCore::restoreHookIfNeeded()
+{
+    if (!m_settings || !m_hookManager) {
+        return;
+    }
+    if (!m_settings->hookEnabled()) {
+        return;
+    }
+    if (!m_hwndMsg || !IsWindow(m_hwndMsg)) {
+        return;
+    }
+
+    AppLog("[AppCore] restoreHookIfNeeded start");
+    m_hookManager->disableHook();
+    m_hookManager->uninject();
+    const bool injected = m_hookManager->inject();
+    if (!injected) {
+        AppLog("[AppCore] restoreHookIfNeeded: inject failed");
+        return;
+    }
+
+    m_hookManager->writeConfig(m_settings);
+    m_hookManager->updateConfig();
+    NudgeTaskbarClockRefresh();
+    AppLog("[AppCore] restoreHookIfNeeded end");
+}
+
 LRESULT CALLBACK AppCore::MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     static ULONGLONG lastLeftClickTick = 0;
     static ULONGLONG lastRightClickTick = 0;
 
     if (s_instance) {
+        if (uMsg == WM_TIMER && wParam == REMINDER_TIMER_ID) {
+            if (s_instance->m_reminderManager) {
+                s_instance->m_reminderManager->handleTimerEvent();
+            }
+            return 0;
+        }
+        if (uMsg == WM_TIMER && wParam == TASKBAR_RECOVERY_TIMER_ID) {
+            s_instance->restoreHookIfNeeded();
+            return 0;
+        }
+        if (s_instance->m_taskbarCreatedMsg != 0 && uMsg == s_instance->m_taskbarCreatedMsg) {
+            AppLog("[MsgWndProc] TaskbarCreated received");
+            s_instance->restoreHookIfNeeded();
+            return 0;
+        }
+        if (uMsg == WM_WTSSESSION_CHANGE) {
+            if (wParam == WTS_SESSION_UNLOCK || wParam == WTS_SESSION_LOGON) {
+                AppLog("[MsgWndProc] WTS session changed and unlock/logon received");
+                s_instance->restoreHookIfNeeded();
+            }
+            return 0;
+        }
+
         // WM_HOTKEY
         if (uMsg == WM_HOTKEY) {
             AppLog("[MsgWndProc] WM_HOTKEY received");
@@ -114,6 +252,29 @@ LRESULT CALLBACK AppCore::MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM
             return 0;
         }
 
+        if (uMsg == TrayIcon::kMenuCommandMessage) {
+            AppLog(("[MsgWndProc] tray menu command id=" + std::to_string(wParam)).c_str());
+            switch (wParam) {
+            case TrayIcon::ID_SHOW:
+                s_instance->onTrayActivated();
+                break;
+            case TrayIcon::ID_SETTINGS:
+                s_instance->onShowSettings();
+                break;
+            case TrayIcon::ID_ABOUT:
+                if (s_instance->m_trayIcon && s_instance->m_trayIcon->onAboutClicked) {
+                    s_instance->m_trayIcon->onAboutClicked();
+                }
+                break;
+            case TrayIcon::ID_EXIT:
+                s_instance->shutdownApplication();
+                break;
+            default:
+                break;
+            }
+            return 0;
+        }
+
         if (uMsg == WM_CANCEL_CLOCK_CONTEXT_MENU) {
             AppLog("[MsgWndProc] Cancelling clock context menu");
             EndMenu();
@@ -125,8 +286,20 @@ LRESULT CALLBACK AppCore::MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM
             return 0;
         }
 
+        // 托盘图标消息(LOWORD(lParam) 为 WM_xxx)与时钟点击消息(LOWORD(lParam)==0)同号，需要按 lParam 区分
+        if (uMsg == WM_TRAYICON_MSG) {
+            if (lParam != 0 && s_instance->m_trayIcon) {
+                s_instance->m_trayIcon->handleMessage(uMsg, wParam, lParam);
+                return 0;
+            }
+        }
+
         // WH_MOUSE_LL 钩子发来的点击消息
         if (uMsg == WM_USER + 100) {
+            if (lParam != 0 && s_instance->m_trayIcon) {
+                s_instance->m_trayIcon->handleMessage(uMsg, wParam, lParam);
+                return 0;
+            }
             ULONGLONG now = GetTickCount64();
             if (now - lastLeftClickTick < 120) return 0;
             lastLeftClickTick = now;
@@ -163,13 +336,6 @@ LRESULT CALLBACK AppCore::MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM
             return 0;
         }
 
-        // 托盘消息
-        if (uMsg == WM_TRAYICON_MSG) {
-            if (s_instance->m_trayIcon) {
-                s_instance->m_trayIcon->handleMessage(uMsg, wParam, lParam);
-                return 0;
-            }
-        }
     }
 
     return DefWindowProcW(hWnd, uMsg, wParam, lParam);
@@ -187,6 +353,13 @@ bool AppCore::initialize()
 
     m_hwndMsg = CreateWindowExW(0, L"YcJokerMsgWnd", L"YcJokerMsgWnd", 0,
                                  0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandle(nullptr), nullptr);
+    if (m_hwndMsg) {
+        m_taskbarCreatedMsg = RegisterWindowMessageW(L"TaskbarCreated");
+        if (!WTSRegisterSessionNotification(m_hwndMsg, NOTIFY_FOR_THIS_SESSION)) {
+            AppLog("[AppCore] WTSRegisterSessionNotification failed");
+        }
+        SetTimer(m_hwndMsg, TASKBAR_RECOVERY_TIMER_ID, TASKBAR_RECOVERY_INTERVAL_MS, nullptr);
+    }
 
     // 初始化设置管理器
     m_settings = &SettingsManager::instance();
@@ -199,10 +372,28 @@ bool AppCore::initialize()
 
     // 创建主窗口
     m_mainWindow = new MainWindow(m_settings);
+    m_mainWindow->onDateSelected = [this](int year, int month, int day) {
+        EventDialog dialog(m_settings, m_mainWindow->GetHWND());
+        dialog.setNewEvent(year, month, day);
+        dialog.onEventSaved = [this]() {
+            if (m_mainWindow) {
+                m_mainWindow->refreshCurrentDate();
+            }
+        };
+        dialog.Create(m_mainWindow->GetHWND(), L"新建日程",
+                      WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN,
+                      WS_EX_TOOLWINDOW);
+        dialog.CenterWindow();
+        dialog.ShowModal();
+    };
 
-    // 创建菜单宿主，但不显示系统托盘图标
+    // 创建菜单宿主并显示托盘图标
     m_trayIcon = new TrayIcon();
-    m_trayIcon->create(m_hwndMsg, GetModuleHandle(nullptr), 1);
+    if (!m_trayIcon->create(m_hwndMsg, GetModuleHandle(nullptr), 1)) {
+        AppLog("[AppCore] create tray icon failed");
+    } else if (!m_trayIcon->show()) {
+        AppLog("[AppCore] show tray icon failed");
+    }
 
     // 创建全局热键
     m_hotkey = new GlobalHotkey();
@@ -213,7 +404,7 @@ bool AppCore::initialize()
 
     // 创建提醒管理器
     m_reminderManager = new ReminderManager();
-    m_reminderManager->start();
+    m_reminderManager->start(m_hwndMsg);
 
     // 创建 Hook 管理器
     m_hookManager = new HookManager();
@@ -230,7 +421,7 @@ bool AppCore::initialize()
     }
 
     // 应用主题设置
-    m_mainWindow->setTheme(m_settings->theme());
+    m_mainWindow->applySettings();
 
     // === 信号连接 ===
 
@@ -300,7 +491,7 @@ bool AppCore::initialize()
     m_settings->onSettingsChanged = [this]() {
         m_hotkey->unregisterHotkey();
         m_hotkey->registerHotkey(m_settings->hotkeySequence(), m_hwndMsg);
-        m_mainWindow->setTheme(m_settings->theme());
+        m_mainWindow->applySettings();
         AutoStart autoStart;
         autoStart.setEnabled(m_settings->autoStart());
         if (m_hookManager) {
@@ -343,16 +534,30 @@ void AppCore::shutdownApplication()
     m_isShuttingDown = true;
 
     AppLog("[AppCore] shutdownApplication begin");
+    if (m_trayIcon) {
+        m_trayIcon->hide();
+    }
+    if (m_hwndMsg && ::IsWindow(m_hwndMsg)) {
+        KillTimer(m_hwndMsg, TASKBAR_RECOVERY_TIMER_ID);
+        WTSUnRegisterSessionNotification(m_hwndMsg);
+        AppLog("[AppCore] shutdownApplication: recovery timer and session notifications stopped");
+    }
     if (m_hookManager) {
         m_hookManager->disableHook();
+        m_hookManager->uninject();
     }
 
     RefreshTaskbarClock();
-    Sleep(500);
-    RunInjectorCommand(L"uninstall");
-
-    if (m_hookManager) {
-        m_hookManager->uninject();
+    Sleep(150);
+    EnsureHookUninstalled();
+    NudgeTaskbarClockRefresh();
+    if (!EnsureHookUninstalled()) {
+        RefreshTaskbarClock();
+        Sleep(250);
+        RunInjectorCommand(L"uninstall");
+        Sleep(150);
+        EnsureHookUninstalled();
+        NudgeTaskbarClockRefresh();
     }
 
     if (m_mainWindow && ::IsWindow(m_mainWindow->GetHWND())) {

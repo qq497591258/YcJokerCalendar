@@ -52,3 +52,5 @@ ai-tmp/
 /taskbar.png
 reference/
 build-release/
+
+build-sanity/

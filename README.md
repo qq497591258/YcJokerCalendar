@@ -118,8 +118,8 @@ YcJokerInjector.exe uninstall
 
 ```bat
 python tools/sync_lunar_info_cache.py ^
-  --id 10019943 ^
-  --key 18e1c46e86ef8e725694b2cbada17f38 ^
+  --id <你的接口盒子ID> ^
+  --key <你的接口盒子KEY> ^
   --db build-release\ycjoker.db ^
   --start 2007-01-01 ^
   --end 2026-12-31 ^
@@ -130,6 +130,7 @@ python tools/sync_lunar_info_cache.py ^
 
 - `--id`：接口盒子账号 `id`
 - `--key`：接口盒子账号 `key`
+- `id`/`key` 请仅在运行时通过参数传入，不要写入仓库或提交历史。
 - `--db`：目标 SQLite 文件，建议指向 `build-release\\ycjoker.db`
 - `--start` / `--end`：抓取日期区间（`YYYY-MM-DD`）
 - `--qpm`：每分钟最大请求次数（默认 `120`）

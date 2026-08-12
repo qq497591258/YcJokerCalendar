@@ -445,8 +445,16 @@ def sync_range(
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--id", required=True, help="接口盒子用户ID")
-    parser.add_argument("--key", required=True, help="接口盒子用户KEY")
+    parser.add_argument(
+        "--id",
+        required=True,
+        help="接口盒子用户ID（必须显式传参，严禁写死到脚本或提交历史）",
+    )
+    parser.add_argument(
+        "--key",
+        required=True,
+        help="接口盒子用户KEY（必须显式传参，严禁写死到脚本或提交历史）",
+    )
     parser.add_argument("--db", default="ycjoker.db", help="本地 sqlite 文件路径，默认与应用主数据库一致: ycjoker.db")
     parser.add_argument(
         "--endpoint",

@@ -7,6 +7,9 @@
 #include "database/DatabaseManager.h"
 #include "models/Event.h"
 #include "utils/DateTimeFormatter.h"
+#include "lunar/LunarConverter.h"
+#include "lunar/SolarTerms.h"
+#include "lunar/Holidays.h"
 
 #include <sqlite3.h>
 #include <windows.h>
@@ -308,12 +311,17 @@ void MainWindow::InitWindow()
     m_pNoteEdit = static_cast<DuiLib::CRichEditUI*>(m_PaintManager.FindControl(L"NoteEdit"));
     m_pLunarInfoContent = static_cast<DuiLib::CRichEditUI*>(m_PaintManager.FindControl(L"LunarInfoContent"));
 
+    if (auto* grid = static_cast<CalendarControl*>(m_PaintManager.FindControl(L"CalendarGrid"))) {
+        grid->onDateSelected = [this](int year, int month, int day) {
+            m_selectedYear = year;
+            m_selectedMonth = month;
+            m_selectedDay = day;
+            refreshCurrentDate();
+        };
+    }
+
     // 初始化显示
-    updateDateTimeDisplay();
-    updateCalendarDisplay();
-    updateEventList();
-    updateNoteContent();
-    updateLunarInfoPanel();
+    refreshCurrentDate();
 
     // 启动时间更新定时器（每秒）
     m_timeTimerId = SetTimer(GetHWND(), 1001, 1000, TimeTimerProc);
@@ -326,13 +334,25 @@ VOID CALLBACK MainWindow::TimeTimerProc(HWND hwnd, UINT, UINT_PTR idEvent, DWORD
 {
     if (s_instance) {
         s_instance->updateDateTimeDisplay();
+        SYSTEMTIME now;
+        GetLocalTime(&now);
+        if (now.wHour == 0 && now.wMinute == 0 && now.wSecond == 0) {
+            s_instance->updateOverview();
+            s_instance->updateCalendarDisplay();
+        }
     }
 }
 
 void MainWindow::Notify(DuiLib::TNotifyUI& msg)
 {
+    if (msg.sType == DUI_MSGTYPE_TEXTCHANGED && msg.pSender == m_pNoteEdit) {
+        if (auto* btn = m_PaintManager.FindControl(L"SaveNoteBtn")) btn->SetText(L"保存");
+    }
     if (msg.sType == DUI_MSGTYPE_CLICK) {
-        if (msg.pSender == m_pPrevMonthBtn) {
+        if (msg.pSender == m_PaintManager.FindControl(L"SaveNoteBtn") && m_pNoteEdit) {
+            const bool saved = m_note.saveNote(m_pNoteEdit->GetText().GetData());
+            msg.pSender->SetText(saved ? L"已保存" : L"保存失败");
+        } else if (msg.pSender == m_pPrevMonthBtn) {
             if (m_calendarPickerMode == CalendarPickerMode::Year) {
                 m_yearPickerStart -= 12;
                 updateCalendarDisplay();
@@ -340,7 +360,8 @@ void MainWindow::Notify(DuiLib::TNotifyUI& msg)
             } else {
                 m_selectedMonth--;
                 if (m_selectedMonth < 1) { m_selectedMonth = 12; m_selectedYear--; }
-                updateCalendarDisplay();
+                clampSelectedDay();
+                refreshCurrentDate();
             }
         } else if (msg.pSender == m_pNextMonthBtn) {
             if (m_calendarPickerMode == CalendarPickerMode::Year) {
@@ -350,7 +371,8 @@ void MainWindow::Notify(DuiLib::TNotifyUI& msg)
             } else {
                 m_selectedMonth++;
                 if (m_selectedMonth > 12) { m_selectedMonth = 1; m_selectedYear++; }
-                updateCalendarDisplay();
+                clampSelectedDay();
+                refreshCurrentDate();
             }
         } else if (msg.pSender == m_pMonthYearButton) {
             if (m_calendarPickerMode == CalendarPickerMode::None) {
@@ -367,10 +389,7 @@ void MainWindow::Notify(DuiLib::TNotifyUI& msg)
             m_selectedMonth = st.wMonth;
             m_selectedDay = st.wDay;
             hideCalendarPicker();
-            updateCalendarDisplay();
-            updateEventList();
-            updateNoteContent();
-            updateLunarInfoPanel();
+            refreshCurrentDate();
         } else if (msg.pSender == m_pAddEventBtn || msg.pSender == m_pCalendarAddEventBtn) {
             if (onDateSelected) {
                 onDateSelected(m_selectedYear, m_selectedMonth, m_selectedDay);
@@ -383,10 +402,7 @@ void MainWindow::Notify(DuiLib::TNotifyUI& msg)
                     m_selectedMonth = month;
                     clampSelectedDay();
                     hideCalendarPicker();
-                    updateCalendarDisplay();
-                    updateEventList();
-                    updateNoteContent();
-                    updateLunarInfoPanel();
+                    refreshCurrentDate();
                     return;
                 }
             }
@@ -398,7 +414,7 @@ void MainWindow::Notify(DuiLib::TNotifyUI& msg)
                     m_selectedYear = m_yearPickerStart + index;
                     clampSelectedDay();
                     showMonthPicker();
-                    updateLunarInfoPanel();
+                    refreshCurrentDate();
                     return;
                 }
             }
@@ -519,20 +535,6 @@ void MainWindow::toggleVisibility()
     }
 }
 
-void MainWindow::resetAutoHide()
-{
-    // 重新启用 m_firstShow 保护，防止 OnKillFocus 自动隐藏窗口
-    // 在 Windows 日历弹窗抢走焦点时调用
-    m_firstShow = true;
-    // 1 秒后允许自动隐藏（给用户足够时间看到窗口）
-    SetTimer(GetHWND(), 1003, 1000, [](HWND h, UINT, UINT_PTR id, DWORD) {
-        KillTimer(h, id);
-        if (s_instance) {
-            s_instance->m_firstShow = false;
-        }
-    });
-}
-
 void MainWindow::setTheme(const std::wstring& theme)
 {
     m_currentTheme = theme;
@@ -638,10 +640,10 @@ void MainWindow::updateMonthPicker()
 
         const bool isSelected = month == m_selectedMonth;
         button->SetTextColor(isSelected ? 0xFFFFFFFF : 0xFF667281);
-        button->SetHotTextColor(isSelected ? 0xFFFFFFFF : 0xFF4488F0);
+        button->SetHotTextColor(isSelected ? 0xFFFFFFFF : 0xFF315FC7);
         button->SetPushedTextColor(0xFFFFFFFF);
-        button->SetBkColor(isSelected ? 0xFF4488F0 : 0xFFF5F7FA);
-        button->SetHotBkColor(isSelected ? 0xFF3377E0 : 0xFFEAF3FF);
+        button->SetBkColor(isSelected ? 0xFF315FC7 : 0xFFF5F7FA);
+        button->SetHotBkColor(isSelected ? 0xFF264FAF : 0xFFEAF3FF);
     }
 }
 
@@ -658,10 +660,10 @@ void MainWindow::updateYearPicker()
         const bool isSelected = m_yearPickerStart + index == m_selectedYear;
         button->SetText(text);
         button->SetTextColor(isSelected ? 0xFFFFFFFF : 0xFF667281);
-        button->SetHotTextColor(isSelected ? 0xFFFFFFFF : 0xFF4488F0);
+        button->SetHotTextColor(isSelected ? 0xFFFFFFFF : 0xFF315FC7);
         button->SetPushedTextColor(0xFFFFFFFF);
-        button->SetBkColor(isSelected ? 0xFF4488F0 : 0xFFF5F7FA);
-        button->SetHotBkColor(isSelected ? 0xFF3377E0 : 0xFFEAF3FF);
+        button->SetBkColor(isSelected ? 0xFF315FC7 : 0xFFF5F7FA);
+        button->SetHotBkColor(isSelected ? 0xFF264FAF : 0xFFEAF3FF);
     }
 }
 
@@ -693,30 +695,31 @@ void MainWindow::updateCalendarDisplay()
     if (pCal) {
         pCal->SetCurrentMonth(m_selectedYear, m_selectedMonth);
         pCal->SetSelectedDate(m_selectedYear, m_selectedMonth, m_selectedDay);
+        const int firstDay = m_settings && m_settings->firstDayOfWeek() == 7 ? 7 : 1;
+        pCal->SetFirstDayOfWeek(firstDay);
+        auto* header = static_cast<DuiLib::CContainerUI*>(m_PaintManager.FindControl(L"WeekHeader"));
+        if (header && header->GetCount() == 7) {
+            static const wchar_t* const names[] = {L"一", L"二", L"三", L"四", L"五", L"六", L"日"};
+            for (int col = 0; col < 7; ++col) {
+                const int weekday = (firstDay - 1 + col) % 7;
+                auto* label = static_cast<DuiLib::CLabelUI*>(header->GetItemAt(col));
+                label->SetText(names[weekday]);
+                label->SetTextColor(weekday >= 5 ? 0xFFBF5163 : 0xFF516783);
+            }
+        }
         if (m_settings) {
-            const int firstDay = max(1, min(7, m_settings->firstDayOfWeek()));
-            pCal->SetFirstDayOfWeek(firstDay);
             pCal->SetShowLunar(m_settings->showLunar());
             pCal->SetShowHolidays(m_settings->showHolidays());
         } else {
-            pCal->SetFirstDayOfWeek(1);
             pCal->SetShowLunar(true);
             pCal->SetShowHolidays(true);
         }
-        pCal->onDateSelected = [this](int y, int m, int d) {
-            m_selectedYear = y;
-            m_selectedMonth = m;
-            m_selectedDay = d;
-            updateEventList();
-            updateNoteContent();
-            updateDateTimeDisplay();
-            updateLunarInfoPanel();
-        };
     }
 }
 
 void MainWindow::refreshCurrentDate()
 {
+    updateOverview();
     updateDateTimeDisplay();
     updateCalendarDisplay();
     updateEventList();
@@ -734,70 +737,112 @@ void MainWindow::applySettings()
     m_PaintManager.SetLayeredOpacity(static_cast<BYTE>(opacity * 255 / 100));
     setTheme(m_settings->theme());
 
-    updateCalendarDisplay();
-    updateDateTimeDisplay();
-    updateEventList();
-    updateNoteContent();
-    updateLunarInfoPanel();
+    refreshCurrentDate();
+}
+
+void MainWindow::updateOverview()
+{
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    const bool today = now.wYear == m_selectedYear && now.wMonth == m_selectedMonth && now.wDay == m_selectedDay;
+    const auto title = std::wstring(today ? L"今日概览   /   " : L"所选日期   /   ") + std::to_wstring(m_selectedYear);
+    const auto date = DateTimeFormatter::format(L"%月%月%日%日  %weekday%", m_selectedYear, m_selectedMonth, m_selectedDay, 0, 0, 0);
+    const bool leap = m_selectedYear % 4 == 0 && (m_selectedYear % 100 != 0 || m_selectedYear % 400 == 0);
+    static constexpr int precedingDays[] = {0,31,59,90,120,151,181,212,243,273,304,334};
+    const int ordinal = precedingDays[m_selectedMonth - 1] + m_selectedDay + (leap && m_selectedMonth > 2);
+    const auto progress = L"第 " + std::to_wstring(ordinal) + L" 天   ·   全年还剩 " + std::to_wstring(365 + leap - ordinal) + L" 天";
+    if (auto* label = m_PaintManager.FindControl(L"OverviewTitle")) label->SetText(title.c_str());
+    if (auto* label = m_PaintManager.FindControl(L"OverviewDate")) label->SetText(date.c_str());
+    if (auto* label = m_PaintManager.FindControl(L"OverviewProgress")) label->SetText(progress.c_str());
 }
 
 void MainWindow::updateEventList()
 {
+    EventDao dao;
+    const auto events = dao.getEventsByDate(m_selectedYear, m_selectedMonth, m_selectedDay);
     if (m_pEventDateLabel) {
-        wchar_t buf[64];
-        swprintf_s(buf, L"%d月%d日 事件", m_selectedMonth, m_selectedDay);
-        m_pEventDateLabel->SetText(buf);
+        const auto label = L"日程  ·  " + std::to_wstring(events.size()) + L" 项";
+        m_pEventDateLabel->SetText(label.c_str());
     }
-
     if (m_pEventListContent) {
-        EventDao dao;
-        auto events = dao.getEventsByDate(m_selectedYear, m_selectedMonth, m_selectedDay);
         std::wstring text;
         for (const auto& e : events) {
-            if (!text.empty()) text += L"\n";
-            text += e.timeString() + L" " + e.title;
+            if (!text.empty()) text += L"\r\n";
+            text += e.timeString() + L"   " + e.title;
         }
-        if (text.empty()) text = L"暂无事件";
-        m_pEventListContent->SetText(text.c_str());
+        m_pEventListContent->SetText(text.empty() ? L"当天暂无日程" : text.c_str());
     }
 }
 
 void MainWindow::updateLunarInfoPanel()
 {
     if (!m_pLunarInfoContent) return;
+    const auto lunar = LunarConverter::solarToLunar(m_selectedYear, m_selectedMonth, m_selectedDay);
+    std::wstring day = L"暂无该日期的农历数据";
+    std::wstring zodiac;
+    if (lunar.year > 0) {
+        day = (lunar.isLeapMonth ? L"闰" : L"") + LunarConverter::lunarMonthString(lunar.month)
+            + LunarConverter::lunarDayString(lunar.day);
+        zodiac = lunar.yearGanZhi + L"年  ·  生肖" + lunar.animalYear;
+    }
+    if (auto* label = m_PaintManager.FindControl(L"LunarDay")) label->SetText(day.c_str());
+    if (auto* label = m_PaintManager.FindControl(L"ZodiacLabel")) label->SetText(zodiac.c_str());
 
-    const bool compactMode = m_settings ? m_settings->getBool(L"Lunar", L"CompactMode", false) : false;
-    m_pLunarInfoContent->SetText(buildLunarInfoFromCache(
-        m_selectedYear,
-        m_selectedMonth,
-        m_selectedDay,
-        compactMode
-    ).c_str());
+    const bool compact = m_settings && m_settings->getBool(L"Lunar", L"CompactMode", false);
+    const bool detailed = lunar.year > 0 && !compact;
+    if (auto* panel = m_PaintManager.FindControl(L"LunarInfoPanel")) panel->SetFixedHeight(detailed ? 198 : 142);
+    if (auto* events = m_PaintManager.FindControl(L"EventListArea")) events->SetFixedHeight(detailed ? 138 : 166);
+    if (auto* size = m_PaintManager.FindControl(L"LunarMonthSize")) {
+        size->SetVisible(detailed);
+        size->SetText(lunar.monthDays == 30 ? L"大月 · 30 天" : L"小月 · 29 天");
+    }
+
+    const auto monthDay = [](int month, int day) {
+        return std::to_wstring(month) + L"月" + std::to_wstring(day) + L"日";
+    };
+    const auto countdown = [&](int year, int month, int day) {
+        const auto days = LunarConverter::daysBetween(m_selectedYear, m_selectedMonth, m_selectedDay, year, month, day);
+        auto label = monthDay(month, day);
+        if (days > 0) label += L"（" + std::to_wstring(days) + L" 天后）";
+        return label;
+    };
+    std::wstring details;
+    if (detailed) {
+        details = L"干支   " + lunar.monthGanZhi + L"月  ·  " + lunar.dayGanZhi + L"日\r\n";
+        const auto monthBoundary = [&](int offset) {
+            int y, m, d;
+            LunarConverter::addDaysToDate(m_selectedYear, m_selectedMonth, m_selectedDay, offset, y, m, d);
+            return monthDay(m, d);
+        };
+        details += L"本月   " + monthBoundary(1 - lunar.day) + L" 至 " + monthBoundary(lunar.monthDays - lunar.day) + L"\r\n";
+    }
+    const auto holiday = Holidays::holidayName(m_selectedYear, m_selectedMonth, m_selectedDay);
+    if (!holiday.empty()) details += L"节日   " + holiday + L"\r\n";
+    auto terms = SolarTerms::solarTermsForYear(m_selectedYear);
+    terms.push_back(SolarTerms::solarTermsForYear(m_selectedYear + 1).front());
+    for (const auto& term : terms) {
+        if (term.year == m_selectedYear && (term.month < m_selectedMonth ||
+            (term.month == m_selectedMonth && term.day < m_selectedDay))) continue;
+        const bool sameDay = term.year == m_selectedYear && term.month == m_selectedMonth && term.day == m_selectedDay;
+        details += (sameDay ? L"当日节气   " : L"下一节气   ") + term.name + L"  ·  "
+            + (detailed ? countdown(term.year, term.month, term.day) : monthDay(term.month, term.day));
+        break;
+    }
+    if (detailed && holiday.empty()) {
+        const auto next = Holidays::nextLunarHoliday(m_selectedYear, m_selectedMonth, m_selectedDay);
+        if (!next.name.empty()) details += L"\r\n农历节日   " + next.name + L"  ·  " + countdown(next.year, next.month, next.day);
+    }
+    const auto extra = buildLunarInfoFromCache(m_selectedYear, m_selectedMonth, m_selectedDay, compact);
+    if (!extra.empty()) details += L"\r\n" + extra;
+    m_pLunarInfoContent->SetText(details.c_str());
+    m_pLunarInfoContent->SetSel(0, 0);
+    m_pLunarInfoContent->ScrollCaret();
 }
 
 void MainWindow::updateNoteContent()
 {
-    if (m_pNoteEdit) {
-        sqlite3* db = DatabaseManager::instance().getDatabase();
-        if (db) {
-            sqlite3_stmt* stmt = nullptr;
-            const char* sql = "SELECT content FROM notes WHERE year=? AND month=? AND day=?";
-            if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK) {
-                sqlite3_bind_int(stmt, 1, m_selectedYear);
-                sqlite3_bind_int(stmt, 2, m_selectedMonth);
-                sqlite3_bind_int(stmt, 3, m_selectedDay);
-                if (sqlite3_step(stmt) == SQLITE_ROW) {
-                    const wchar_t* content = reinterpret_cast<const wchar_t*>(sqlite3_column_text16(stmt, 0));
-                    if (content) {
-                        m_pNoteEdit->SetText(content);
-                    } else {
-                        m_pNoteEdit->SetText(L"");
-                    }
-                } else {
-                    m_pNoteEdit->SetText(L"");
-                }
-                sqlite3_finalize(stmt);
-            }
-        }
-    }
+    if (!m_pNoteEdit || m_note.isDate(m_selectedYear, m_selectedMonth, m_selectedDay)) return;
+    m_note.setDate(m_selectedYear, m_selectedMonth, m_selectedDay);
+    m_pNoteEdit->SetText(m_note.getNoteText().c_str());
+    if (auto* btn = m_PaintManager.FindControl(L"SaveNoteBtn")) btn->SetText(L"保存");
 }

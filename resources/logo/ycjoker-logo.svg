@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#185ed9"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect x="58" y="58" width="908" height="908" rx="150" ry="150" fill="url(#bg)"/>
+  <rect x="188" y="240" width="648" height="460" rx="42" ry="42" fill="#f7faff" stroke="#d6e2f4" stroke-width="8"/>
+  <rect x="188" y="240" width="648" height="85" rx="42" ry="42" fill="#105fc0"/>
+  <circle cx="300" cy="282" r="12" fill="#f7faff"/>
+  <circle cx="676" cy="282" r="12" fill="#f7faff"/>
+  <circle cx="512" cy="512" r="380" fill="#ffd87a"/>
+  <circle cx="612" cy="470" r="136" fill="#185ed9"/>
+  <text x="512" y="600" text-anchor="middle" dominant-baseline="middle" font-family="Microsoft YaHei, BOLD" font-size="200" fill="#105fc0" font-weight="700">YC</text>
+</svg>

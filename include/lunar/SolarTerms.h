@@ -16,6 +16,7 @@ class SolarTerms
 {
 public:
     static std::vector<SolarTerm> solarTermsForYear(int year);
+    static int firstTermDay(int year, int month);
     static SolarTerm solarTermForDate(int year, int month, int day);
     static std::wstring solarTermName(int year, int month, int day);
 

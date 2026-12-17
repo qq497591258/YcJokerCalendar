@@ -23,14 +23,17 @@ protected:
     virtual LPCTSTR GetWindowClassName() const override;
     virtual void InitWindow() override;
     virtual void Notify(DuiLib::TNotifyUI& msg) override;
+    virtual LRESULT OnNcHitTest(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled) override;
 
 private:
     void loadSettings();
     void saveSettings();
     void switchTab(int index);
     void updateFormatPreview();
+    void updateOpacityLabel();
 
     SettingsManager* m_settings = nullptr;
+    std::wstring m_originalTooltipText;
 
     // Tab 控件
     DuiLib::CTabLayoutUI* m_pTabLayout = nullptr;

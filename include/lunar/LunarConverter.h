@@ -8,6 +8,7 @@ struct LunarDate {
     int month;
     int day;
     bool isLeapMonth = false;
+    int monthDays = 0;  // 含闰月在内，当前月实际天数
     std::wstring yearGanZhi;    // 天干地支年
     std::wstring monthGanZhi;   // 天干地支月
     std::wstring dayGanZhi;     // 天干地支日
@@ -25,6 +26,10 @@ public:
     static std::wstring ganZhiYear(int lunarYear);
     static std::wstring animalYear(int lunarYear);
 
+    static int daysInLunarMonth(int year, int month);
+    static long long daysBetween(int y1, int m1, int d1, int y2, int m2, int d2);
+    static void addDaysToDate(int year, int month, int day, int daysToAdd, int& outYear, int& outMonth, int& outDay);
+
     // 公开访问
     static const wchar_t* lunarMonthNames[];
     static const wchar_t* lunarDayNames[];
@@ -36,12 +41,9 @@ private:
     static const wchar_t* animalNames[];
 
     static int daysInLunarYear(int year);
-    static int daysInLunarMonth(int year, int month);
     static bool isLeapMonth(int year, int month);
     static int leapMonth(int year);
     static int daysInLeapMonth(int year);
-    static long long daysBetween(int y1, int m1, int d1, int y2, int m2, int d2);
-    static void addDaysToDate(int year, int month, int day, int daysToAdd, int& outYear, int& outMonth, int& outDay);
 };
 
 #endif // LUNARCONVERTER_H

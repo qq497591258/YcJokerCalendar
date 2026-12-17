@@ -160,7 +160,7 @@ void CalendarControl::SetEventDates(const std::set<std::wstring>& dates)
 
 void CalendarControl::SetFirstDayOfWeek(int day)
 {
-    m_firstDayOfWeek = day;
+    m_firstDayOfWeek = day == 7 ? 7 : 1;
     Invalidate();
 }
 
@@ -278,7 +278,7 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
         for (int col = 0; col < 7; col++) {
             int dy, dm, dd;
             dateForCell(row, col, dy, dm, dd);
-            if (dd == 0 || dm != m_displayMonth) continue;
+            const bool adjacent = dm != m_displayMonth;
 
             RECT cellRc = cellRect(row, col);
             int cx = (cellRc.left + cellRc.right) / 2;
@@ -290,7 +290,7 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
             SYSTEMTIME st;
             GetLocalTime(&st);
             isToday = (dy == st.wYear && dm == st.wMonth && dd == st.wDay);
-            bool isWeekend = (col >= 5);
+            const bool isWeekend = col == columnForDay(6) || col == columnForDay(7);
             const std::wstring statutoryHoliday = Holidays::statutoryHolidayName(dy, dm, dd);
             const bool isStatutoryHoliday = !statutoryHoliday.empty();
 
@@ -307,15 +307,15 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
                 cx - stateDiameter / 2 + stateDiameter,
                 cy - stateDiameter / 2 + stateDiameter
             };
-            constexpr DWORD kStateBorderColor = 0xFF8B95A1;
+            constexpr DWORD kStateBorderColor = 0xFF315FC7;
             if (isToday) {
                 DrawAntiAliasedRoundedRect(hDC, stateRc, stateCornerRadius,
                                            m_clrToday,
-                                           isSelected ? kStateBorderColor : 0x00000000,
+                                           0x00000000,
                                            GetStateSelectionBorderWidth(hDC));
             } else if (isSelected) {
                 DrawAntiAliasedRoundedRect(hDC, stateRc, stateCornerRadius,
-                                           0x00000000, kStateBorderColor, GetStateSelectionBorderWidth(hDC));
+                                           0xFFEDF3FF, kStateBorderColor, GetStateSelectionBorderWidth(hDC));
             } else if (isHover) {
                 RECT hoverRc = stateRc;
                 InflateRect(&hoverRc, -1, -1);
@@ -331,6 +331,8 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
 
             if (isToday) {
                 SetTextColor(hDC, ARGB2COLORREF(m_clrSelectedText));
+            } else if (adjacent) {
+                SetTextColor(hDC, ARGB2COLORREF(m_clrTextOther));
             } else if (isWeekend) {
                 SetTextColor(hDC, ARGB2COLORREF(m_clrTextWeekend));
             } else {
@@ -338,7 +340,7 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
             }
 
             RECT textRc = cellRc;
-            textRc.bottom -= 12;
+            if (m_showLunar || m_showHolidays) textRc.bottom -= 16;
             DrawTextW(hDC, dayText, -1, &textRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
             bool shouldShowSubText = m_showLunar || m_showHolidays;
@@ -373,27 +375,21 @@ void CalendarControl::drawDaysGrid(HDC hDC, const RECT& rect)
                 if (hasLunarSource) {
                     const bool hasMultipleHolidays = lunarText.find(L'\n') != std::wstring::npos;
                     SelectObject(hDC, hasMultipleHolidays ? hFontHoliday : hFontSmall);
-                    DWORD lunarColor = holidayName.empty() ? 0xFF8B95A1 : 0xFF3D8FEF;
+                    DWORD lunarColor = adjacent ? m_clrTextOther : (holidayName.empty() ? 0xFF7284A1 : 0xFF315FC7);
                     SetTextColor(hDC, isToday ? ARGB2COLORREF(0xFFFFFFFF) : ARGB2COLORREF(lunarColor));
                     RECT lunarRc = cellRc;
-                    lunarRc.top = cy + 2;
+                    lunarRc.top = cy + 4;
                     lunarRc.bottom -= 2;
                     DrawTextW(hDC, lunarText.c_str(), -1, &lunarRc, DT_CENTER | DT_VCENTER | DT_WORDBREAK);
                 }
             }
 
-            // 法定放假日角标：今天保持白色，其他日期使用红色“休”字便于扫描。
-            if (m_showHolidays && isStatutoryHoliday) {
+            // 法定放假日角标。
+            if (m_showHolidays && isStatutoryHoliday && !adjacent) {
                 SelectObject(hDC, hFontHoliday);
-                SetTextColor(hDC, isToday ? RGB(255, 255, 255) : RGB(226, 85, 95));
-                const int markerSize = 16;
-                const int markerInset = 4;
-                RECT holidayRc = {
-                    stateRc.right - markerSize - markerInset,
-                    stateRc.top + markerInset,
-                    stateRc.right - markerInset,
-                    stateRc.top + markerInset + markerSize
-                };
+                SetTextColor(hDC, ARGB2COLORREF(m_clrTextWeekend));
+                // 角标靠单元格外缘，避免与选中日期的圆角边框重叠。
+                RECT holidayRc = {cellRc.right - 14, cellRc.top, cellRc.right, cellRc.top + 16};
                 DrawTextW(hDC, L"休", -1, &holidayRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             }
 
@@ -415,14 +411,7 @@ void CalendarControl::drawTodayButton(HDC hDC, const RECT& rect)
 int CalendarControl::columnForDay(int dayOfWeek) const
 {
     // dayOfWeek: 1=Monday ... 7=Sunday
-    // 返回列索引 0-6
-    if (m_firstDayOfWeek == 1) {
-        // 周一开始
-        return (dayOfWeek - 1) % 7;
-    } else {
-        // 周日开始
-        return dayOfWeek % 7;
-    }
+    return (dayOfWeek - m_firstDayOfWeek + 7) % 7;
 }
 
 void CalendarControl::dateForCell(int row, int col, int& outYear, int& outMonth, int& outDay) const

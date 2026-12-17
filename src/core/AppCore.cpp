@@ -20,7 +20,7 @@
 
 namespace {
 constexpr UINT WM_SHOW_CLOCK_CONTEXT_MENU = WM_APP + 1;
-constexpr UINT WM_CANCEL_CLOCK_CONTEXT_MENU = WM_APP + 2;
+constexpr UINT CLOCK_DISPLAY_TIMER_ID = WM_APP + 11;
 constexpr UINT TASKBAR_RECOVERY_TIMER_ID = WM_APP + 10;
 constexpr UINT TASKBAR_RECOVERY_INTERVAL_MS = 15000;
 void RefreshTaskbarClock();
@@ -194,27 +194,33 @@ void AppCore::restoreHookIfNeeded()
         return;
     }
 
+    // 定时器仅检测任务栏重建。正常运行时不要每 15 秒触发一次系统托盘重排。
+    const HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (!taskbar || taskbar == m_lastTaskbar) return;
     AppLog("[AppCore] restoreHookIfNeeded start");
     m_hookManager->disableHook();
     m_hookManager->uninject();
     const bool injected = m_hookManager->inject();
     if (!injected) {
+        // 任务栏的独立日期显示和点击响应不依赖文本替换组件。
+        m_hookManager->writeConfig(m_settings);
         AppLog("[AppCore] restoreHookIfNeeded: inject failed");
         return;
     }
 
     m_hookManager->writeConfig(m_settings);
     m_hookManager->updateConfig();
-    NudgeTaskbarClockRefresh();
+    m_lastTaskbar = taskbar;
     AppLog("[AppCore] restoreHookIfNeeded end");
 }
 
 LRESULT CALLBACK AppCore::MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
-    static ULONGLONG lastLeftClickTick = 0;
-    static ULONGLONG lastRightClickTick = 0;
-
     if (s_instance) {
+        if (uMsg == WM_TIMER && wParam == CLOCK_DISPLAY_TIMER_ID) {
+            if (s_instance->m_hookManager) s_instance->m_hookManager->refreshClockDisplay();
+            return 0;
+        }
         if (uMsg == WM_TIMER && wParam == REMINDER_TIMER_ID) {
             if (s_instance->m_reminderManager) {
                 s_instance->m_reminderManager->handleTimerEvent();
@@ -248,7 +254,9 @@ LRESULT CALLBACK AppCore::MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM
         }
 
         if (uMsg == WM_SHOW_CLOCK_CONTEXT_MENU) {
-            s_instance->showClockContextMenu();
+            if (s_instance->m_hookManager && !s_instance->m_hookManager->isMenuActive()) {
+                s_instance->showClockContextMenu();
+            }
             return 0;
         }
 
@@ -275,57 +283,28 @@ LRESULT CALLBACK AppCore::MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM
             return 0;
         }
 
-        if (uMsg == WM_CANCEL_CLOCK_CONTEXT_MENU) {
-            AppLog("[MsgWndProc] Cancelling clock context menu");
-            EndMenu();
-            if (wParam == WM_LBUTTONDOWN) {
-                PostMessageW(hWnd, WM_USER + 100, 0, 0);
-            } else if (wParam == WM_RBUTTONDOWN) {
-                PostMessageW(hWnd, WM_USER + 101, 0, 0);
-            }
+        if (uMsg == HookManager::CancelClockMenu) {
+            if (s_instance->m_hookManager && s_instance->m_hookManager->isMenuActive()) EndMenu();
             return 0;
         }
-
-        // 托盘图标消息(LOWORD(lParam) 为 WM_xxx)与时钟点击消息(LOWORD(lParam)==0)同号，需要按 lParam 区分
-        if (uMsg == WM_TRAYICON_MSG) {
-            if (lParam != 0 && s_instance->m_trayIcon) {
-                s_instance->m_trayIcon->handleMessage(uMsg, wParam, lParam);
-                return 0;
-            }
+        if (uMsg == WM_TRAYICON_MSG && s_instance->m_trayIcon) {
+            s_instance->m_trayIcon->handleMessage(uMsg, wParam, lParam);
+            return 0;
         }
-
-        // WH_MOUSE_LL 钩子发来的点击消息
-        if (uMsg == WM_USER + 100) {
-            if (lParam != 0 && s_instance->m_trayIcon) {
-                s_instance->m_trayIcon->handleMessage(uMsg, wParam, lParam);
-                return 0;
-            }
-            ULONGLONG now = GetTickCount64();
-            if (now - lastLeftClickTick < 120) return 0;
-            lastLeftClickTick = now;
+        if (uMsg == HookManager::ClockLeft) {
             AppLog("[MsgWndProc] Clock left click received");
             if (s_instance->m_hookManager && s_instance->m_hookManager->onClockClicked) {
                 s_instance->m_hookManager->onClockClicked();
             }
             return 0;
         }
-        if (uMsg == WM_USER + 101) {
-            ULONGLONG now = GetTickCount64();
-            if (now - lastRightClickTick < 120) return 0;
-            lastRightClickTick = now;
+        if (uMsg == HookManager::ClockRight) {
             AppLog("[MsgWndProc] Clock right click received");
             if (s_instance->m_hookManager && s_instance->m_hookManager->onClockRightClicked) {
                 s_instance->m_hookManager->onClockRightClicked();
             }
             return 0;
         }
-        if (uMsg == WM_USER + 102) {
-            if (s_instance->m_hookManager && s_instance->m_hookManager->onCalendarPopup) {
-                s_instance->m_hookManager->onCalendarPopup();
-            }
-            return 0;
-        }
-
         // 自定义消息
         static UINT WM_YCJOKER_SHOW = RegisterWindowMessageW(L"YcJokerCalendar_ShowWindow");
         if (uMsg == WM_YCJOKER_SHOW) {
@@ -409,14 +388,17 @@ bool AppCore::initialize()
     // 创建 Hook 管理器
     m_hookManager = new HookManager();
     m_hookManager->m_hwndMsg = m_hwndMsg;
+    m_lastTaskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
     m_hookManager->initialize();
     m_hookManager->writeConfig(m_settings);
 
+    if (m_hwndMsg) SetTimer(m_hwndMsg, CLOCK_DISPLAY_TIMER_ID, 500, nullptr);
+
     // 应用开机自启设置
     AutoStart autoStart;
-    if (m_settings->autoStart() && !autoStart.isEnabled()) {
+    if (m_settings->autoStart()) {
         autoStart.setEnabled(true);
-    } else if (!m_settings->autoStart() && autoStart.isEnabled()) {
+    } else if (autoStart.isEnabled()) {
         autoStart.setEnabled(false);
     }
 
@@ -442,25 +424,11 @@ bool AppCore::initialize()
     // 自定义消息
     onShowWindowRequested = [this]() {
         AppLog("[AppCore] showWindowRequested");
-        m_mainWindow->toggleVisibility();
+        m_mainWindow->showAtTrayPosition();
     };
 
-    // 时钟点击 - 立即响应，无延迟（子类化方案已天然防抖）
+    // 左右键使用独立消息，不依赖上一次点击遗留的标志。
     m_hookManager->onClockClicked = [this]() {
-        AppLog("[AppCore] clockClicked received");
-
-        bool isRightClick = m_hookManager->consumeRightClick();
-        if (isRightClick) {
-            if (::IsWindowVisible(m_mainWindow->GetHWND())) {
-                m_mainWindow->ShowWindow(false);
-            }
-            if (m_trayIcon) {
-                m_trayIcon->showContextMenu();
-            }
-            return;
-        }
-
-        // 左键：立即切换窗口状态（不再延迟，子类化检测是同步的）
         bool visible = ::IsWindowVisible(m_mainWindow->GetHWND()) != FALSE;
         AppLog(visible ? "[AppCore] Hiding window" : "[AppCore] Showing window");
         m_mainWindow->toggleVisibility();
@@ -472,21 +440,6 @@ bool AppCore::initialize()
         PostMessageW(m_hwndMsg, WM_SHOW_CLOCK_CONTEXT_MENU, 0, 0);
     };
 
-    // 日历弹窗检测 - Windows 日历面板出现时触发
-    // 只在窗口不可见时显示窗口，不隐藏已显示的窗口
-    m_hookManager->onCalendarPopup = [this]() {
-        AppLog("[AppCore] calendarPopup received");
-        if (!::IsWindowVisible(m_mainWindow->GetHWND())) {
-            AppLog("[AppCore] Window not visible, showing...");
-            m_mainWindow->showAtTrayPosition();
-        } else {
-            AppLog("[AppCore] Window already visible, resetting auto-hide timer");
-            // 窗口已可见，但 Windows 日历弹窗抢走了焦点
-            // 重新设置 m_firstShow 以防止 OnKillFocus 自动隐藏
-            m_mainWindow->resetAutoHide();
-        }
-    };
-
     // 设置变更
     m_settings->onSettingsChanged = [this]() {
         m_hotkey->unregisterHotkey();
@@ -496,14 +449,13 @@ bool AppCore::initialize()
         autoStart.setEnabled(m_settings->autoStart());
         if (m_hookManager) {
             m_hookManager->writeConfig(m_settings);
-            m_hookManager->updateConfig();
         }
     };
 
     return true;
 }
 
-void AppCore::run()
+void AppCore::run(bool startHidden)
 {
     // duilib 主窗口创建
     HWND hWnd = m_mainWindow->Create(nullptr, L"YC知岁日历",
@@ -515,8 +467,13 @@ void AppCore::run()
         return;
     }
 
-    // 首次显示窗口（定位到托盘区域附近）
-    m_mainWindow->showAtTrayPosition();
+    if (!startHidden) {
+        // 首次显示窗口（定位到托盘区域附近）
+        m_mainWindow->showAtTrayPosition();
+    } else {
+        AppLog("[AppCore] run in startup mode, keep window hidden");
+        m_mainWindow->ShowWindow(false);
+    }
 
     // 运行消息循环
     MSG msg;
@@ -538,6 +495,7 @@ void AppCore::shutdownApplication()
         m_trayIcon->hide();
     }
     if (m_hwndMsg && ::IsWindow(m_hwndMsg)) {
+        KillTimer(m_hwndMsg, CLOCK_DISPLAY_TIMER_ID);
         KillTimer(m_hwndMsg, TASKBAR_RECOVERY_TIMER_ID);
         WTSUnRegisterSessionNotification(m_hwndMsg);
         AppLog("[AppCore] shutdownApplication: recovery timer and session notifications stopped");
@@ -609,7 +567,7 @@ void AppCore::onShowSettings()
             if (!m_hookManager->isInjected()) {
                 m_hookManager->inject();
             }
-            m_hookManager->updateConfig();
+            m_hookManager->writeConfig(m_settings);
         }
     };
     dialog.onUninjectRequested = [this]() {

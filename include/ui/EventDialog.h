@@ -27,6 +27,7 @@ protected:
     virtual void Notify(DuiLib::TNotifyUI& msg) override;
 
 private:
+    void updateSummary();
     void saveEvent();
     void deleteEvent();
 

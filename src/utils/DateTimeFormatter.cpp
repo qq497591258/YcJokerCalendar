@@ -20,6 +20,10 @@ std::wstring DateTimeFormatter::format(const std::wstring& templateStr,
 
     swprintf_s(buf, L"%02d:%02d:%02d", hour, minute, second);
     vars[L"时间秒"] = buf;
+    swprintf_s(buf, L"%d:%02d %s", hour % 12 ? hour % 12 : 12, minute, hour < 12 ? L"AM" : L"PM");
+    vars[L"time12"] = buf;
+    swprintf_s(buf, L"%02d", second);
+    vars[L"time_s"] = buf;
 
     swprintf_s(buf, L"%d", hour);
     vars[L"时"] = buf;
@@ -35,6 +39,10 @@ std::wstring DateTimeFormatter::format(const std::wstring& templateStr,
     swprintf_s(buf, L"%d年%d月%d日", year, month, day);
     vars[L"日期"] = buf;
     vars[L"date"] = buf;
+    swprintf_s(buf, L"%d/%d", month, day);
+    vars[L"date_short"] = buf;
+    swprintf_s(buf, L"%04d-%02d-%02d", year, month, day);
+    vars[L"date_iso"] = buf;
 
     swprintf_s(buf, L"%d", year);
     vars[L"年"] = buf;
@@ -81,6 +89,18 @@ std::wstring DateTimeFormatter::format(const std::wstring& templateStr,
             vars[L"农历月"] = L"闰" + vars[L"农历月"];
         }
     }
+
+    // 兼容任务栏旧版模板，预览与实际显示共用同一套替换规则。
+    vars[L"time_h"] = vars[L"时2"];
+    vars[L"time_m"] = vars[L"分2"];
+    vars[L"month_padded"] = vars[L"月2"];
+    vars[L"day_padded"] = vars[L"日2"];
+    vars[L"weekday_num"] = std::to_wstring(w == 0 ? 7 : w);
+    vars[L"lunar_year"] = vars[L"农历年"];
+    vars[L"lunar_month"] = vars[L"农历月"];
+    vars[L"lunar_day"] = vars[L"农历日"];
+    vars[L"lunar_zodiac"] = vars[L"生肖"];
+    vars[L"newline"] = vars[L"n"] = L"\n";
 
     // Solar term
     std::wstring termName = SolarTerms::solarTermName(year, month, day);

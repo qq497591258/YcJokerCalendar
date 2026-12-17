@@ -53,4 +53,7 @@ ai-tmp/
 reference/
 build-release/
 
+# 本地开发/测试存储（不提交）
+/local-dev/
+
 build-sanity/

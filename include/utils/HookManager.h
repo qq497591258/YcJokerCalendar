@@ -5,6 +5,7 @@
 #include <thread>
 #include <atomic>
 #include <functional>
+#include "ui/TaskbarClock.h"
 
 class SettingsManager;
 
@@ -22,7 +23,6 @@ public:
     bool isSharedMemCreated() const;
 
     void initialize();
-    bool consumeRightClick();
     void disableHook();
     void setMenuActive(bool active);
     bool isMenuActive() const;
@@ -31,20 +31,20 @@ public:
     bool inject();
     bool uninject();
     void updateConfig();
+    void refreshClockDisplay();
     void writeConfig(const SettingsManager* settings);
 
     std::function<void()> onClockClicked;
     std::function<void()> onClockRightClicked;
-    std::function<void()> onCalendarPopup;
 
-    // 右键点击标志（由 WH_MOUSE_LL 钩子设置）
-    std::atomic<int> m_rightClickPending{0};
-    std::atomic<int> m_rightClickTime{0};
+    static constexpr UINT ClockLeft = WM_APP + 3;
+    static constexpr UINT ClockRight = WM_APP + 4;
+    static constexpr UINT CancelClockMenu = WM_APP + 2;
+    std::atomic<bool> clockInputEnabled{false};
 
     // App 端 WH_MOUSE_LL 钩子状态（public 供回调函数访问）
     HHOOK m_hMouseLLHook = nullptr;
     std::atomic<bool> m_mouseRunning{false};
-    DWORD m_lastClickTime = 0;
     HWND m_hwndMsg = nullptr;  // 消息窗口句柄（用于 PostMessage）
 
 private:
@@ -57,6 +57,7 @@ private:
     void startMouseHook();
     void stopMouseHook();
 
+    TaskbarClock m_clockDisplay;
     HANDLE m_hSharedMem = nullptr;
     void* m_pConfig = nullptr;
     bool m_injected = false;

@@ -34,6 +34,14 @@ std::vector<SolarTerm> SolarTerms::solarTermsForYear(int year)
     return terms;
 }
 
+int SolarTerms::firstTermDay(int year, int month)
+{
+    if (month < 1 || month > 12) return 0;
+    int termMonth, day;
+    calculateTermDate(year, (month - 1) * 2, termMonth, day);
+    return day;
+}
+
 SolarTerm SolarTerms::solarTermForDate(int year, int month, int day)
 {
     SolarTerm result = {};
@@ -60,12 +68,12 @@ void SolarTerms::calculateTermDate(int year, int termIndex, int& outMonth, int& 
     // L = Y/4 (闰年数，向下取整)
     // C = 世纪常数
 
-    int Y = year % 100;
+    int Y = (year % 100 == 0) ? 100 : year % 100;
     int century = year / 100;
 
     // 20世纪和21世纪的C值
     double C;
-    if (century == 20) {
+    if (century < 20 || year == 2000) {
         // 20世纪C值表
         static double C20[] = {
             6.11, 20.84, 4.15, 19.04, 6.11, 20.84,
@@ -86,7 +94,8 @@ void SolarTerms::calculateTermDate(int year, int termIndex, int& outMonth, int& 
     }
 
     double D = 0.2422;
-    int L = Y / 4;
+    // 当年闰日只影响三月起的节气。
+    int L = termIndex < 4 ? (Y - 1) / 4 : Y / 4;
 
     int dayValue = (int)(Y * D + C) - L;
 
@@ -97,8 +106,6 @@ void SolarTerms::calculateTermDate(int year, int termIndex, int& outMonth, int& 
     // 特殊年份修正
     // 小寒: 2019年1月5日→6日
     if (termIndex == 0 && year == 2019) dayValue = 6;
-    // 雨水: 2026年2月18日→19日
-    if (termIndex == 3 && year == 2026) dayValue = 19;
 
     outDay = dayValue;
 

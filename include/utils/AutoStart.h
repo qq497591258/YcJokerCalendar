@@ -13,6 +13,8 @@ public:
 
 private:
     std::wstring m_appPath;
+    std::wstring m_runCommand;
+    std::wstring m_exePath;
     std::wstring m_regKey;
 };
 

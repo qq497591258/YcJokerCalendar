@@ -19,7 +19,7 @@ public:
     ~AppCore();
 
     bool initialize();
-    void run();
+    void run(bool startHidden = false);
 
     // 信号回调
     std::function<void()> onHotkeyPressed;
@@ -49,6 +49,7 @@ private:
 
     bool m_isShuttingDown = false;
     UINT m_taskbarCreatedMsg = 0;
+    HWND m_lastTaskbar = nullptr;
 
     HWND m_hwndMsg = nullptr;  // 消息窗口句柄（用于接收 WM_HOTKEY 等）
     static LRESULT CALLBACK MsgWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);

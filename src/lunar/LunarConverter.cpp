@@ -1,4 +1,5 @@
 #include "lunar/LunarConverter.h"
+#include "lunar/SolarTerms.h"
 
 // 农历数据表 1900-2100
 const unsigned int LunarConverter::lunarInfo[] = {
@@ -59,6 +60,7 @@ int LunarConverter::daysInLunarYear(int year)
 
 int LunarConverter::daysInLunarMonth(int year, int month)
 {
+    if (year < 1900 || year > 2100 || month < 1 || month > 12) return 0;
     return (lunarInfo[year - 1900] & (0x10000 >> month)) ? 30 : 29;
 }
 
@@ -138,6 +140,15 @@ LunarDate LunarConverter::solarToLunar(int year, int month, int day)
     lunar.month = lunarMonth;
     lunar.day = lunarDay;
     lunar.isLeapMonth = isLeap;
+    lunar.monthDays = isLeap ? daysInLeapMonth(lunarYear) : daysInLunarMonth(lunarYear, lunarMonth);
+    // 以公历日为单位换日；月柱在每月首个“节”的当天换月，不按农历初一切换。
+    const auto cycle = [](long long index) {
+        const int n = static_cast<int>((index % 60 + 60) % 60);
+        return std::wstring(ganNames[n % 10]) + zhiNames[n % 12];
+    };
+    // 2000-01-07 为甲子日，1984 年立春起为丙寅月。
+    lunar.dayGanZhi = cycle(daysBetween(2000, 1, 7, year, month, day));
+    lunar.monthGanZhi = cycle((year - 1984) * 12 + month - (day < SolarTerms::firstTermDay(year, month)));
     lunar.yearGanZhi = ganZhiYear(lunarYear);
     lunar.animalYear = animalYear(lunarYear);
 

@@ -21,6 +21,8 @@ public:
     static std::vector<Holiday> holidaysForDate(int year, int month, int day);
     static std::vector<Holiday> holidaysForMonth(int year, int month);
     static std::wstring holidayName(int year, int month, int day);
+    // 返回下一个传统节日的公历日期；超出历表范围时名称为空。
+    static Holiday nextLunarHoliday(int year, int month, int day);
     // 优先读取本地缓存；空字符串表示非放假日。
     static std::wstring statutoryHolidayName(int year, int month, int day);
     static bool isStatutoryHolidayStart(int year, int month, int day);

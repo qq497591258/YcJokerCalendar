@@ -14,6 +14,7 @@ NoteControl::~NoteControl()
 
 void NoteControl::setDate(int year, int month, int day)
 {
+    m_noteText.clear();
     m_year = year;
     m_month = month;
     m_day = day;
@@ -42,23 +43,24 @@ void NoteControl::loadNote()
     sqlite3_finalize(stmt);
 }
 
-void NoteControl::saveNote(const std::wstring& text)
+bool NoteControl::saveNote(const std::wstring& text)
 {
-    m_noteText = text;
     sqlite3* db = DatabaseManager::instance().getDatabase();
-    if (!db) return;
+    if (!db) return false;
 
     sqlite3_stmt* stmt = nullptr;
     const char* sql = "INSERT OR REPLACE INTO notes (year, month, day, content) VALUES (?, ?, ?, ?)";
-    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) return;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
 
     sqlite3_bind_int(stmt, 1, m_year);
     sqlite3_bind_int(stmt, 2, m_month);
     sqlite3_bind_int(stmt, 3, m_day);
-    sqlite3_bind_text16(stmt, 4, m_noteText.c_str(), (int)m_noteText.size() * sizeof(wchar_t), SQLITE_TRANSIENT);
+    sqlite3_bind_text16(stmt, 4, text.c_str(), (int)text.size() * sizeof(wchar_t), SQLITE_TRANSIENT);
 
-    sqlite3_step(stmt);
+    const bool saved = sqlite3_step(stmt) == SQLITE_DONE;
     sqlite3_finalize(stmt);
+    if (saved) m_noteText = text;
+    return saved;
 }
 
 std::wstring NoteControl::getNoteText() const

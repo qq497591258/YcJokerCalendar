@@ -74,6 +74,7 @@ set(ALL_SOURCES
     src/ui/NoteWidget.cpp
     src/ui/SettingsDialog.cpp
     src/ui/TrayIcon.cpp
+    src/ui/TaskbarClock.cpp
     src/database/DatabaseManager.cpp
     src/database/EventDao.cpp
     src/lunar/LunarConverter.cpp
@@ -243,3 +244,13 @@ target_compile_options(YcJokerInjector PRIVATE /utf-8)
 set_target_properties(YcJokerInjector PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )
+
+option(BUILD_TESTING "Build native regression tests" OFF)
+if(BUILD_TESTING)
+    enable_testing()
+    add_executable(test_clock_click tests/test_clock_click.cpp)
+    target_compile_options(test_clock_click PRIVATE /utf-8)
+    target_include_directories(test_clock_click PRIVATE include)
+    target_link_libraries(test_clock_click PRIVATE user32)
+    add_test(NAME ClockClick COMMAND test_clock_click)
+endif()

@@ -6,6 +6,33 @@
 
 namespace {
 
+struct LunarHolidayDef {
+    int month;
+    int day;
+    const wchar_t* name;
+    bool isHoliday;
+};
+
+constexpr LunarHolidayDef lunarFestivals[] = {
+    {1, 1, L"春节", true},
+    {1, 2, L"初二", true},
+    {1, 15, L"元宵节", false},
+    {2, 2, L"龙抬头", false},
+    {5, 5, L"端午节", true},
+    {7, 7, L"七夕节", false},
+    {7, 15, L"中元节", false},
+    {8, 15, L"中秋节", true},
+    {9, 9, L"重阳节", false},
+    {12, 8, L"腊八节", false},
+    {12, 23, L"小年", false},
+    {12, 0, L"除夕", true},  // 0 表示该月最后一天，可能为廿九或三十
+};
+
+int festivalDay(int year, const LunarHolidayDef& festival)
+{
+    return festival.day ? festival.day : LunarConverter::daysInLunarMonth(year, festival.month);
+}
+
 std::wstring separateHolidayNames(std::wstring names)
 {
     std::wstring result;
@@ -30,7 +57,7 @@ std::vector<Holiday> Holidays::holidaysForDate(int year, int month, int day)
 
     // 农历节日
     LunarDate lunar = LunarConverter::solarToLunar(year, month, day);
-    if (lunar.year > 0) {
+    if (lunar.year > 0 && !lunar.isLeapMonth) {
         auto lunarH = lunarHolidays(lunar.year, lunar.month, lunar.day);
         result.insert(result.end(), lunarH.begin(), lunarH.end());
     }
@@ -206,30 +233,8 @@ std::vector<Holiday> Holidays::lunarHolidays(int lunarYear, int lunarMonth, int 
 {
     std::vector<Holiday> result;
 
-    struct LunarHolidayDef {
-        int month;
-        int day;
-        const wchar_t* name;
-        bool isHoliday;
-    };
-
-    static LunarHolidayDef defs[] = {
-        {1, 1, L"春节", true},
-        {1, 2, L"初二", true},
-        {1, 15, L"元宵节", false},
-        {2, 2, L"龙抬头", false},
-        {5, 5, L"端午节", true},
-        {7, 7, L"七夕节", false},
-        {7, 15, L"中元节", false},
-        {8, 15, L"中秋节", true},
-        {9, 9, L"重阳节", false},
-        {12, 8, L"腊八节", false},
-        {12, 23, L"小年", false},
-        {12, 30, L"除夕", true},
-    };
-
-    for (const auto& d : defs) {
-        if (d.month == lunarMonth && d.day == lunarDay) {
+    for (const auto& d : lunarFestivals) {
+        if (d.month == lunarMonth && festivalDay(lunarYear, d) == lunarDay) {
             Holiday h;
             h.name = d.name;
             h.year = lunarYear;
@@ -242,6 +247,27 @@ std::vector<Holiday> Holidays::lunarHolidays(int lunarYear, int lunarMonth, int 
     }
 
     return result;
+}
+
+Holiday Holidays::nextLunarHoliday(int year, int month, int day)
+{
+    const auto lunar = LunarConverter::solarToLunar(year, month, day);
+    if (!lunar.year) return {};
+    for (int y = lunar.year; y <= lunar.year + 1 && y <= 2100; ++y) {
+        for (const auto& festival : lunarFestivals) {
+            if (y == lunar.year && festival.month < lunar.month) continue;
+            const int d = festivalDay(y, festival);
+            if (y == lunar.year && festival.month == lunar.month && (lunar.isLeapMonth || d <= lunar.day)) continue;
+            Holiday next{};
+            LunarConverter::lunarToSolar(y, festival.month, d, false, next.year, next.month, next.day);
+            if (next.year > 2100) return {};
+            next.name = festival.name;
+            next.isLunar = true;
+            next.isHoliday = festival.isHoliday;
+            return next;
+        }
+    }
+    return {};
 }
 
 int Holidays::getDayOfWeek(int year, int month, int day)

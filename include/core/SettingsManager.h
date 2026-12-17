@@ -63,6 +63,9 @@ public:
 
     bool hookForceSecond() const;
     void setHookForceSecond(bool enabled);
+    bool clockShowLunar() const;
+    void setClockShowLunar(bool enabled);
+    std::wstring clockDateTemplate() const;
 
     std::wstring timeLineTemplate() const;
     void setTimeLineTemplate(const std::wstring& tmpl);

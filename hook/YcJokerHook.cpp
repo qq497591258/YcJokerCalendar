@@ -950,54 +950,36 @@ static bool g_bClockSubclassed2 = false;
 static bool g_bTrayNotifySubclassed = false;
 static bool g_bContentBridgeSubclassed = false;
 
-// 获取时钟区域的屏幕坐标（使用缓存的窗口句柄）
-static bool GetClockAreaRect(RECT *pRect) {
-    if (!pRect) return false;
-
-    // 使用缓存的句柄，失效时重新查找
-    if (!g_hCachedTaskbar || !IsWindow(g_hCachedTaskbar)) {
-        g_hCachedTaskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
-        g_hCachedTrayNotify = nullptr;
-        g_hCachedClock = nullptr;
-    }
-    if (!g_hCachedTaskbar) return false;
-
-    // 先尝试 Windows 10 的 TrayClockWClass
-    if (!g_hCachedTrayNotify || !IsWindow(g_hCachedTrayNotify)) {
-        g_hCachedTrayNotify = FindWindowExW(g_hCachedTaskbar, nullptr, L"TrayNotifyWnd", nullptr);
-        g_hCachedClock = nullptr;
-    }
-    if (g_hCachedTrayNotify) {
-        if (!g_hCachedClock || !IsWindow(g_hCachedClock)) {
-            g_hCachedClock = FindWindowExW(g_hCachedTrayNotify, nullptr, L"TrayClockWClass", nullptr);
-        }
-        if (g_hCachedClock) {
-            return GetWindowRect(g_hCachedClock, pRect) != 0;
-        }
-
-        // Windows 11: 时钟在 TrayNotifyWnd 右侧
-        RECT trayRect;
-        if (GetWindowRect(g_hCachedTrayNotify, &trayRect)) {
-            const int trayWidth = trayRect.right - trayRect.left;
-            const int trayHeight = trayRect.bottom - trayRect.top;
-            const int clockWidth = trayWidth < trayHeight * 2 ? trayWidth : trayHeight * 2;
-            pRect->left = trayRect.right - clockWidth;
-            pRect->top = trayRect.top;
-            pRect->right = trayRect.right;
-            pRect->bottom = trayRect.bottom;
-            return true;
-        }
-    }
-
-    return false;
+// 无原生时钟控件时由应用端 UI Automation 识别，不猜测托盘边界。
+static bool GetClockAreaRect(HWND hTaskbar, RECT *pRect) {
+    HWND tray = FindWindowExW(hTaskbar, nullptr, L"TrayNotifyWnd", nullptr);
+    if (!tray) return false;
+    HWND clock = FindWindowExW(tray, nullptr, L"TrayClockWClass", nullptr);
+    return clock && IsWindowVisible(clock) && GetWindowRect(clock, pRect) && !IsRectEmpty(pRect);
 }
 
 // 检查点是否在时钟区域内
 static bool IsPointInClockArea(int x, int y) {
     RECT clockRect;
-    if (!GetClockAreaRect(&clockRect)) return false;
-    return (x >= clockRect.left && x <= clockRect.right &&
-            y >= clockRect.top && y <= clockRect.bottom);
+    HWND hTaskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (hTaskbar && GetClockAreaRect(hTaskbar, &clockRect)) {
+        if (x >= clockRect.left && x < clockRect.right &&
+            y >= clockRect.top && y < clockRect.bottom) {
+            return true;
+        }
+    }
+
+    HWND hSecondary = FindWindowW(L"Shell_SecondaryTrayWnd", nullptr);
+    while (hSecondary) {
+        if (GetClockAreaRect(hSecondary, &clockRect) &&
+            x >= clockRect.left && x < clockRect.right &&
+            y >= clockRect.top && y < clockRect.bottom) {
+            return true;
+        }
+        hSecondary = FindWindowExW(nullptr, hSecondary, L"Shell_SecondaryTrayWnd", nullptr);
+    }
+
+    return false;
 }
 
 // 枚举窗口回调 - 查找 ShellExperienceHost 的 CoreWindow

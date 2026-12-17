@@ -70,14 +70,14 @@ private:
     int m_todayButtonHeight = 0;  // 今天按钮由 XML 处理
 
     // 颜色
-    DWORD m_clrText = 0xFF253142;
-    DWORD m_clrTextOther = 0xFFCCCCCC;
-    DWORD m_clrTextWeekend = 0xFFE2555F;
+    DWORD m_clrText = 0xFF1A3262;
+    DWORD m_clrTextOther = 0xFFADBBD0;
+    DWORD m_clrTextWeekend = 0xFFBF5163;
     DWORD m_clrSelected = 0xFF4A90F4;
     DWORD m_clrSelectedText = 0xFFFFFFFF;
-    DWORD m_clrHover = 0xFFEAF3FF;
-    DWORD m_clrToday = 0xFF4488F0;
-    DWORD m_clrEventDot = 0xFF4488F0;
+    DWORD m_clrHover = 0xFFEDF3FF;
+    DWORD m_clrToday = 0xFF315FC7;
+    DWORD m_clrEventDot = 0xFF315FC7;
 };
 
 #endif // CALENDARCONTROL_H

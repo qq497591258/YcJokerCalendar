@@ -213,6 +213,29 @@ void SettingsManager::setHookForceSecond(bool enabled)
     setBool(L"Hook", L"ForceSecond", enabled);
 }
 
+bool SettingsManager::clockShowLunar() const
+{
+    return const_cast<SettingsManager*>(this)->getBool(L"Hook", L"ShowLunar", false);
+}
+
+void SettingsManager::setClockShowLunar(bool enabled)
+{
+    setBool(L"Hook", L"ShowLunar", enabled);
+}
+
+std::wstring SettingsManager::clockDateTemplate() const
+{
+    auto date = dateLineTemplate();
+    if (clockShowLunar()) {
+        const auto lunar = lunarLineTemplate();
+        if (!lunar.empty()) {
+            if (!date.empty()) date += L'\n';
+            date += lunar;
+        }
+    }
+    return date;
+}
+
 std::wstring SettingsManager::timeLineTemplate() const
 {
     return const_cast<SettingsManager*>(this)->getString(L"Format", L"TimeLine", L"%time%");

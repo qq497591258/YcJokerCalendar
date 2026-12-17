@@ -1,6 +1,7 @@
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
+#include "ui/NoteWidget.h"
 #include <UIlib.h>
 #include <windows.h>
 #include <string>
@@ -9,7 +10,6 @@
 class CalendarControl;
 class DateTimeBar;
 class EventListControl;
-class NoteControl;
 class EventDialog;
 class SettingsManager;
 
@@ -21,7 +21,6 @@ public:
 
     void showAtTrayPosition();
     void toggleVisibility();
-    void resetAutoHide();
     void setTheme(const std::wstring& theme);
 
     // 日期变更回调
@@ -57,6 +56,7 @@ private:
     void updateEventList();
     void updateNoteContent();
     void updateLunarInfoPanel();
+    void updateOverview();
     void showMonthPicker();
     void showYearPicker();
     void hideCalendarPicker();
@@ -88,6 +88,7 @@ private:
     DuiLib::CButtonUI *m_pCalendarAddEventBtn = nullptr;
     DuiLib::CLabelUI *m_pEventDateLabel = nullptr;
     DuiLib::CRichEditUI *m_pEventListContent = nullptr;
+    NoteControl m_note{m_settings};
     DuiLib::CRichEditUI *m_pNoteEdit = nullptr;
     DuiLib::CRichEditUI *m_pLunarInfoContent = nullptr;
 

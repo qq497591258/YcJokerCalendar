@@ -14,8 +14,11 @@ public:
     ~NoteControl();
 
     void setDate(int year, int month, int day);
+    bool isDate(int year, int month, int day) const {
+        return year == m_year && month == m_month && day == m_day;
+    }
     void loadNote();
-    void saveNote(const std::wstring& text);
+    bool saveNote(const std::wstring& text);
 
     std::wstring getNoteText() const;
 

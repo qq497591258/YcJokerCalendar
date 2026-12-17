@@ -1,154 +1,127 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Window size="920,700" sizebox="0,0,0,0" caption="0,0,920,700"
-  roundcorner="14,14" bkcolor="#F2FFFFFF">
-  <!-- 字体速查：id=0 月份标题；id=2 顶部时间；id=3 星期和按钮；id=6 翻月箭头；id=7 顶部日期；id=8 顶部农历。size 的单位为 px。 -->
+<Window size="920,700" sizebox="0,0,0,0" caption="0,0,920,12" roundcorner="16,16" bkcolor="#FFFFFFFF">
   <Font id="0" name="Microsoft YaHei UI" size="14" />
-  <Font id="1" name="Microsoft YaHei UI" size="16" bold="true"/>
-  <Font id="2" name="Microsoft YaHei UI" size="36" bold="true"/>
-  <Font id="3" name="Microsoft YaHei UI" size="12" />
-  <Font id="4" name="Microsoft YaHei UI" size="13" />
-  <Font id="5" name="Microsoft YaHei UI" size="15" />
-  <Font id="6" name="Microsoft YaHei UI" size="18" bold="true"/>
-  <Font id="7" name="Microsoft YaHei UI" size="26" />
-  <Font id="8" name="Microsoft YaHei UI" size="16" />
-  
-  <HorizontalLayout name="root" padding="0,0,0,0" bkcolor="#FFF2F4F7">
-    <!-- 左侧信息区 -->
-    <VerticalLayout name="InfoPanel" width="340" inset="18,18,18,18" bkcolor="#FFF0F2F5">
-      <VerticalLayout height="112" inset="16,14,16,12" bkcolor="#FFFFFFFF" borderround="8,8">
-        <Label text="今日概览" font="3" textcolor="#FF8B95A1" />
-        <Label text="专注当下，安排从容" font="1" textcolor="#FF253142" padding="0,8,0,0" />
-        <Label text="日程与便签会随所选日期更新" font="3" textcolor="#FF8B95A1" padding="0,6,0,0" />
+  <Font id="1" name="Microsoft YaHei UI" size="16" bold="true" />
+  <Font id="2" name="Segoe UI Semibold" size="46" />
+  <Font id="3" name="Microsoft YaHei UI" size="13" />
+  <Font id="4" name="Microsoft YaHei UI" size="12" />
+  <Font id="5" name="Microsoft YaHei UI" size="24" bold="true" />
+  <Font id="6" name="Segoe UI" size="24" />
+  <Font id="7" name="Microsoft YaHei UI" size="19" bold="true" />
+  <Font id="8" name="Microsoft YaHei UI" size="15" />
+
+  <HorizontalLayout name="root" bkcolor="#FFFFFFFF">
+    <VerticalLayout name="InfoPanel" width="330" inset="18,18,18,18" bkcolor="#FFEFF3F9" childpadding="14">
+      <VerticalLayout name="DayCard" height="148" inset="18,15,12,0" bkimage="day_scene.png">
+        <Label name="OverviewTitle" height="24" font="3" textcolor="#FFD5E6FF" />
+        <Label name="OverviewDate" height="46" font="5" textcolor="#FFFFFFFF" />
+        <Label name="OverviewProgress" height="24" font="4" textcolor="#FFDFECFF" />
       </VerticalLayout>
-
-      <Control height="12" />
-
-      <VerticalLayout name="LunarInfoPanel" height="220" inset="16,14,16,14" bkcolor="#FFFFFFFF" borderround="8,8">
-        <Label text="农历详情" font="0" textcolor="#FF253142" />
-        <Control height="1" bkcolor="#FFF0F1F3" />
-        <RichEdit name="LunarInfoContent" font="3" multiline="true" vscrollbar="true"
-                  textcolor="#FF667281" bkcolor="#00FFFFFF" readonly="true" text="" />
-      </VerticalLayout>
-
-      <Control height="12" />
-
-      <VerticalLayout name="EventListArea" height="188" inset="16,14,16,12" bkcolor="#FFFFFFFF" borderround="8,8">
-        <HorizontalLayout height="32">
-          <Label name="EventDateLabel" font="0" text="7月14日 事件" textcolor="#FF253142" />
-          <Button name="AddEventBtn" width="52" height="32" text="新增" font="3"
-                  align="center" textcolor="#FF4488F0" hottextcolor="#FF2266D0"
-                  bkcolor="#FFF1F6FF" borderround="6,6" />
+      <VerticalLayout name="LunarInfoPanel" height="142" inset="18,12,18,12" bkcolor="#FFFFFFFF" borderround="12,12">
+        <HorizontalLayout height="30">
+          <Label text="农历" font="1" textcolor="#FF1A3262" />
+          <Label name="ZodiacLabel" align="right" font="3" textcolor="#FF506992" />
         </HorizontalLayout>
-        <Control height="1" bkcolor="#FFF0F1F3" />
-        <RichEdit name="EventListContent" font="3" multiline="true" vscrollbar="true"
-                  textcolor="#FF667281" bkcolor="#00FFFFFF" readonly="true" text="" />
+        <HorizontalLayout height="42">
+          <Label name="LunarDay" font="7" textcolor="#FF315FC7" />
+          <Label name="LunarMonthSize" width="92" height="26" padding="0,8,0,0" align="center" font="4"
+                 textcolor="#FF315FC7" bkcolor="#FFEDF3FF" borderround="8,8" />
+        </HorizontalLayout>
+        <RichEdit name="LunarInfoContent" font="3" multiline="true" vscrollbar="true" textcolor="#FF516783" bkcolor="#FFFFFFFF" readonly="true" />
       </VerticalLayout>
-
-      <Control height="12" />
-
-      <VerticalLayout name="NoteArea" height="180" inset="16,14,16,14" bkcolor="#FFFFFFFF" borderround="8,8">
-        <Label name="NoteLabel" height="28" font="0" text="便签" textcolor="#FF253142" />
-        <Control height="1" bkcolor="#FFF0F1F3" />
-        <RichEdit name="NoteEdit" font="3" multiline="true" vscrollbar="true"
-                  textcolor="#FF667281" bkcolor="#00FFFFFF" text="" />
+      <VerticalLayout name="EventListArea" height="166" inset="18,14,18,14" bkcolor="#FFFFFFFF" borderround="12,12">
+        <HorizontalLayout height="30">
+          <Label name="EventDateLabel" font="1" textcolor="#FF1A3262" />
+          <Button name="AddEventBtn" width="62" height="28" text="＋ 新增" font="3" align="center" textcolor="#FF315FC7" bkcolor="#FFEDF3FF" hotbkcolor="#FFDDE9FF" borderround="8,8" />
+        </HorizontalLayout>
+        <Control height="10" />
+        <Control height="1" bkcolor="#FFE5ECF6" />
+        <Control height="10" />
+        <RichEdit name="EventListContent" font="0" multiline="true" vscrollbar="true" textcolor="#FF344968" bkcolor="#FFFFFFFF" readonly="true" />
       </VerticalLayout>
-
-      <Control height="12" />
+      <VerticalLayout name="NoteArea" inset="18,14,18,14" bkcolor="#FFFFFFFF" borderround="12,12">
+        <HorizontalLayout height="30">
+          <Label name="NoteLabel" text="便签" font="1" textcolor="#FF1A3262" />
+          <Button name="SaveNoteBtn" width="62" height="28" text="保存" font="3" align="center" textcolor="#FF315FC7" bkcolor="#FFEDF3FF" hotbkcolor="#FFDDE9FF" borderround="8,8" />
+        </HorizontalLayout>
+        <Control height="10" />
+        <Control height="1" bkcolor="#FFE5ECF6" />
+        <Control height="10" />
+        <RichEdit name="NoteEdit" font="0" multiline="true" vscrollbar="true" textcolor="#FF344968" bkcolor="#FFFFFFFF" />
+      </VerticalLayout>
     </VerticalLayout>
 
-    <Control width="1" bkcolor="#FFE1E5EA" />
-
-    <!-- 右侧日历主面板 -->
-    <VerticalLayout name="CalendarMainPanel" inset="26,18,26,14" bkcolor="#FFFFFFFF"
-            bordersize="1" bordercolor="#FFE4E9EF" borderround="8,8">
-      <!-- 顶部日期区：调整 height 时，四个子项高度之和应保持一致，避免文字被裁切。 -->
-      <VerticalLayout name="DateTimeBar" height="144" bkcolor="#00FFFFFF">
-        <Label height="18" text="日历" font="3" textcolor="#FF4488F0" />
-        <!-- 顶部时间：字体 id=2，字号在本文件的 Font id=2 中调整。 -->
-        <Label name="TimeLabel" height="52" font="2" text="15:39:04" textcolor="#FF172033"
-           />
-         <!-- 顶部日期：分层窗口使用常规文本渲染，避免 GDI+ 特效产生空心字形。 -->
-        <Label name="DateLabel" height="46" font="7" text="2026年7月14日 星期二"
-           textcolor="#FF354052" />
-        <!-- 顶部农历：字体 id=8。 -->
-        <Label name="LunarLabel" height="28" font="8" text="六月初一"
-           textcolor="#FF748091" />
-      </VerticalLayout>
-
-      <Control height="1" bkcolor="#FFE9ECF0" />
-
-      <VerticalLayout name="CalendarArea" inset="18,12,18,14">
-        <HorizontalLayout height="52" inset="0,0,0,4">
-            <!-- 点击月份标题进入月份选择，再次点击年份进入年份选择。 -->
-            <Button name="MonthYearButton" text="2026年7月" font="0" align="left"
-                    textcolor="#FF667281" hottextcolor="#FF4488F0"
-                    bordersize="0" bordercolor="#00000000" bkcolor="#00FFFFFF" />
-            <!-- 翻月箭头：字体 id=6。 -->
-            <Button name="PrevMonth" width="34" height="34" text="‹" font="6" align="center"
-                textcolor="#FF9AA3AD" hottextcolor="#FF4488F0" pushedtextcolor="#FF2266D0" />
-            <Button name="NextMonth" width="34" height="34" text="›" font="6" align="center"
-                textcolor="#FF9AA3AD" hottextcolor="#FF4488F0" pushedtextcolor="#FF2266D0" />
-          </HorizontalLayout>
-          <VerticalLayout name="CalendarGridArea">
-            <HorizontalLayout name="WeekHeader" height="34">
-              <Label text="一" font="3" align="center" textcolor="#FF7D8794" />
-              <Label text="二" font="3" align="center" textcolor="#FF7D8794" />
-              <Label text="三" font="3" align="center" textcolor="#FF7D8794" />
-              <Label text="四" font="3" align="center" textcolor="#FF7D8794" />
-              <Label text="五" font="3" align="center" textcolor="#FF7D8794" />
-              <Label text="六" font="3" align="center" textcolor="#FF7D8794" />
-              <Label text="日" font="3" align="center" textcolor="#FF7D8794" />
-            </HorizontalLayout>
-            <CalendarControl name="CalendarGrid" height="360" />
-            <Control height="1" bkcolor="#FFE9ECF0" />
-            <HorizontalLayout height="70" inset="76,12,76,10">
-              <Button name="TodayButton" width="112" text="回到今天" font="3" align="center"
-                textcolor="#FF4488F0" hottextcolor="#FF2266D0"
-                pushedtextcolor="#FF2266D0" focusedtextcolor="#FF4488F0"
-                bkcolor="#FFF1F6FF" hotbkcolor="#FFE3F0FF"
-                bordersize="0" bordercolor="#00000000" borderround="7,7" />
-              <Control width="12" />
-              <Button name="CalendarAddEventBtn" width="112" text="新建日程" font="3" align="center"
-                textcolor="#FFFFFFFF" hottextcolor="#FFFFFFFF"
-                pushedtextcolor="#FFFFFFFF" focusedtextcolor="#FFFFFFFF"
-                bkcolor="#FF4488F0" hotbkcolor="#FF2F78EA"
-                bordersize="0" bordercolor="#00000000" borderround="7,7" />
-            </HorizontalLayout>
-          </VerticalLayout>
-
-          <VerticalLayout name="MonthPicker" height="465" visible="false" inset="0,12,0,0">
-            <TileLayout columns="3" itemsize="112,48" childpadding="14" childvpadding="12">
-              <Button name="MonthOption1" text="1月" font="4" />
-              <Button name="MonthOption2" text="2月" font="4" />
-              <Button name="MonthOption3" text="3月" font="4" />
-              <Button name="MonthOption4" text="4月" font="4" />
-              <Button name="MonthOption5" text="5月" font="4" />
-              <Button name="MonthOption6" text="6月" font="4" />
-              <Button name="MonthOption7" text="7月" font="4" />
-              <Button name="MonthOption8" text="8月" font="4" />
-              <Button name="MonthOption9" text="9月" font="4" />
-              <Button name="MonthOption10" text="10月" font="4" />
-              <Button name="MonthOption11" text="11月" font="4" />
-              <Button name="MonthOption12" text="12月" font="4" />
-            </TileLayout>
-          </VerticalLayout>
-          <VerticalLayout name="YearPicker" height="465" visible="false" inset="0,12,0,0">
-            <TileLayout columns="3" itemsize="112,48" childpadding="14" childvpadding="12">
-              <Button name="YearOption0" font="4" />
-              <Button name="YearOption1" font="4" />
-              <Button name="YearOption2" font="4" />
-              <Button name="YearOption3" font="4" />
-              <Button name="YearOption4" font="4" />
-              <Button name="YearOption5" font="4" />
-              <Button name="YearOption6" font="4" />
-              <Button name="YearOption7" font="4" />
-              <Button name="YearOption8" font="4" />
-              <Button name="YearOption9" font="4" />
-              <Button name="YearOption10" font="4" />
-              <Button name="YearOption11" font="4" />
-            </TileLayout>
-          </VerticalLayout>
+    <VerticalLayout name="CalendarMainPanel" inset="36,0,36,0" bkcolor="#FFFFFFFF">
+      <HorizontalLayout name="DateTimeBar" height="110">
+        <Label name="TimeLabel" font="2" width="240" textcolor="#FF1A3262" />
+        <VerticalLayout inset="0,22,0,0">
+          <Label name="DateLabel" height="36" align="right" font="7" textcolor="#FF1A3262" />
+          <Label name="LunarLabel" height="28" align="right" font="0" textcolor="#FF617598" />
         </VerticalLayout>
+      </HorizontalLayout>
+      <Control height="1" bkcolor="#FFE5ECF6" />
+      <VerticalLayout name="CalendarArea">
+        <HorizontalLayout height="70" inset="0,16,0,16">
+          <Button name="MonthYearButton" font="7" align="left" textcolor="#FF1A3262" hottextcolor="#FF315FC7" />
+          <Button name="PrevMonth" width="38" height="38" text="‹" font="6" align="center" textcolor="#FF315FC7" bkcolor="#FFF1F5FC" hotbkcolor="#FFDDE9FF" borderround="10,10" />
+          <Control width="10" />
+          <Button name="NextMonth" width="38" height="38" text="›" font="6" align="center" textcolor="#FF315FC7" bkcolor="#FFF1F5FC" hotbkcolor="#FFDDE9FF" borderround="10,10" />
+        </HorizontalLayout>
+        <VerticalLayout name="CalendarGridArea">
+          <HorizontalLayout name="WeekHeader" height="36" bkcolor="#FFF1F5FC" borderround="9,9">
+            <Label text="一" font="3" align="center" textcolor="#FF617598" />
+            <Label text="二" font="3" align="center" textcolor="#FF617598" />
+            <Label text="三" font="3" align="center" textcolor="#FF617598" />
+            <Label text="四" font="3" align="center" textcolor="#FF617598" />
+            <Label text="五" font="3" align="center" textcolor="#FF617598" />
+            <Label text="六" font="3" align="center" textcolor="#FF617598" />
+            <Label text="日" font="3" align="center" textcolor="#FF617598" />
+          </HorizontalLayout>
+          <Control height="10" />
+          <CalendarControl name="CalendarGrid" height="360" />
+          <Control />
+          <Control height="1" bkcolor="#FFE5ECF6" />
+          <HorizontalLayout name="CalendarActions" height="90" inset="0,23,0,23">
+            <Control />
+            <Button name="TodayButton" width="142" height="44" text="回到今天" font="8" align="center" textcolor="#FF315FC7" bkcolor="#FFEDF3FF" hotbkcolor="#FFDDE9FF" pushedbkcolor="#FFCCDFFF" borderround="10,10" />
+            <Control width="14" />
+            <Button name="CalendarAddEventBtn" width="142" height="44" text="＋ 新建日程" font="8" align="center" textcolor="#FFFFFFFF" bkcolor="#FF315FC7" hotbkcolor="#FF264FAF" pushedbkcolor="#FF1A3262" borderround="10,10" />
+            <Control />
+          </HorizontalLayout>
+        </VerticalLayout>
+        <VerticalLayout name="MonthPicker" height="480" visible="false" inset="0,12,0,0">
+          <TileLayout columns="3" itemsize="162,92" childpadding="16" childvpadding="16">
+            <Button name="MonthOption1" text="1月" font="8" borderround="10,10" />
+            <Button name="MonthOption2" text="2月" font="8" borderround="10,10" />
+            <Button name="MonthOption3" text="3月" font="8" borderround="10,10" />
+            <Button name="MonthOption4" text="4月" font="8" borderround="10,10" />
+            <Button name="MonthOption5" text="5月" font="8" borderround="10,10" />
+            <Button name="MonthOption6" text="6月" font="8" borderround="10,10" />
+            <Button name="MonthOption7" text="7月" font="8" borderround="10,10" />
+            <Button name="MonthOption8" text="8月" font="8" borderround="10,10" />
+            <Button name="MonthOption9" text="9月" font="8" borderround="10,10" />
+            <Button name="MonthOption10" text="10月" font="8" borderround="10,10" />
+            <Button name="MonthOption11" text="11月" font="8" borderround="10,10" />
+            <Button name="MonthOption12" text="12月" font="8" borderround="10,10" />
+          </TileLayout>
+        </VerticalLayout>
+        <VerticalLayout name="YearPicker" height="480" visible="false" inset="0,12,0,0">
+          <TileLayout columns="3" itemsize="162,92" childpadding="16" childvpadding="16">
+            <Button name="YearOption0" font="8" borderround="10,10" />
+            <Button name="YearOption1" font="8" borderround="10,10" />
+            <Button name="YearOption2" font="8" borderround="10,10" />
+            <Button name="YearOption3" font="8" borderround="10,10" />
+            <Button name="YearOption4" font="8" borderround="10,10" />
+            <Button name="YearOption5" font="8" borderround="10,10" />
+            <Button name="YearOption6" font="8" borderround="10,10" />
+            <Button name="YearOption7" font="8" borderround="10,10" />
+            <Button name="YearOption8" font="8" borderround="10,10" />
+            <Button name="YearOption9" font="8" borderround="10,10" />
+            <Button name="YearOption10" font="8" borderround="10,10" />
+            <Button name="YearOption11" font="8" borderround="10,10" />
+          </TileLayout>
+        </VerticalLayout>
+      </VerticalLayout>
     </VerticalLayout>
   </HorizontalLayout>
 </Window>

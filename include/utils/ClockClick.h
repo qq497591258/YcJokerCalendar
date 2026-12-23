@@ -21,7 +21,8 @@ public:
     };
     enum class Result { Pass, Consume, Toggle, Menu, Dismiss };
 
-    bool captured(bool right) const { return presses[right].target.taskbar != nullptr; }
+    HWND capturedTaskbar(bool right) const { return presses[right].target.taskbar; }
+    bool captured(bool right) const { return capturedTaskbar(right) != nullptr; }
 
     // 定位过期时仅保护同一点正在进行的连点。不能凭旧位置开始一次新操作。
     bool canContinue(bool right, HWND root, POINT pt, bool menu, DWORD now) const {

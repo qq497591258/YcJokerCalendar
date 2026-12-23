@@ -1,5 +1,6 @@
 #include "utils/HookManager.h"
 #include "utils/ClockClick.h"
+#include "utils/ClockDiagnosticQueue.h"
 #include "YcJokerHook.h"
 #include "core/SettingsManager.h"
 #include <windows.h>
@@ -367,8 +368,35 @@ void HookManager::stopEventListener()
 static std::mutex g_clockRectMutex;
 static std::vector<TaskbarClock::Source> g_clocks;
 
+struct ClockInputDiagnostic {
+    HWND taskbar;
+    DWORD tick;
+    const char* event;
+    const char* result;
+    const char* reason;
+};
+
+static ClockDiagnosticQueue<ClockInputDiagnostic, 128> g_clockDiagnostics;
+
+static void FlushClockDiagnostics() {
+    // 由应用线程定时处理，单次工作量有上限。
+    ClockInputDiagnostic entry{};
+    for (int i = 0; i < 128 && g_clockDiagnostics.pop(entry); ++i) {
+        char message[192];
+        sprintf_s(message, "[ClockInput] bar=%p tick=%lu event=%s result=%s reason=%s",
+                  static_cast<void*>(entry.taskbar), entry.tick, entry.event, entry.result, entry.reason);
+        AppLog(message);
+    }
+    if (const unsigned dropped = g_clockDiagnostics.takeDropped()) {
+        char message[80];
+        sprintf_s(message, "[ClockInput] dropped=%u", dropped);
+        AppLog(message);
+    }
+}
+
 void HookManager::refreshClockDisplay()
 {
+    FlushClockDiagnostics();
     if (!clockInputEnabled) {
         m_clockDisplay.clear();
         return;
@@ -381,7 +409,8 @@ void HookManager::refreshClockDisplay()
     m_clockDisplay.refresh(targets);
 }
 
-static ClockClick::Target FindClock(HWND root, TaskbarClock::Source* retained = nullptr) {
+static ClockClick::Target FindClock(HWND root, TaskbarClock::Source* retained = nullptr,
+                                    const char** reason = nullptr) {
     ClockClick::Target target;
     {
         std::lock_guard<std::mutex> lock(g_clockRectMutex);
@@ -393,9 +422,19 @@ static ClockClick::Target FindClock(HWND root, TaskbarClock::Source* retained = 
             }
         }
     }
+    if (reason) *reason = "no-clock-target";
+    if (!target.taskbar) return {};
     RECT bounds{};
-    if (!target.taskbar || !GetWindowRect(root, &bounds) ||
-        !target.usable(root, bounds, GetTickCount64())) return {};
+    if (!GetWindowRect(root, &bounds)) {
+        if (reason) *reason = "taskbar-bounds-unavailable";
+        return {};
+    }
+    if (!target.usable(root, bounds, GetTickCount64())) {
+        if (reason) *reason = !EqualRect(&bounds, &target.taskbarBounds) ? "taskbar-bounds-changed" :
+                              IsRectEmpty(&target.rect) ? "empty-clock-bounds" : "clock-cache-expired";
+        return {};
+    }
+    if (reason) *reason = "clock-hit";
     return target;
 }
 
@@ -472,6 +511,12 @@ static bool GetNativeClockRect(HWND taskbar, RECT* rect) {
 static thread_local HookManager* g_pHookMgr = nullptr;
 static thread_local ClockClick g_click;
 
+static bool IsTaskbarWindow(HWND root) {
+    wchar_t name[32]{};
+    return root && GetClassNameW(root, name, _countof(name)) &&
+           (wcscmp(name, L"Shell_TrayWnd") == 0 || wcscmp(name, L"Shell_SecondaryTrayWnd") == 0);
+}
+
 static LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM msg, LPARAM data) {
     const bool down = msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN;
     const bool up = msg == WM_LBUTTONUP || msg == WM_RBUTTONUP;
@@ -483,32 +528,53 @@ static LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM msg, LPARAM data) {
     const auto& mouse = *reinterpret_cast<const MSLLHOOKSTRUCT*>(data);
     const bool right = msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP;
     const bool enabled = manager.clockInputEnabled && manager.m_hwndMsg;
-    if ((!enabled && down) || (up && !g_click.captured(right))) {
+    const HWND capturedBar = up ? g_click.capturedTaskbar(right) : nullptr;
+    if (up && !capturedBar) return CallNextHookEx(nullptr, code, msg, data);
+    const char* event = down ? (right ? "right-down" : "left-down") : (right ? "right-up" : "left-up");
+    // 菜单项或其他遮挡窗口的根句柄不同，正常交给原窗口处理。
+    const HWND root = (enabled || down) ? GetAncestor(WindowFromPoint(mouse.pt), GA_ROOT) : nullptr;
+    if (!enabled && down) {
+        if (IsTaskbarWindow(root)) g_clockDiagnostics.push({root, mouse.time, event, "pass", "input-disabled"});
         return CallNextHookEx(nullptr, code, msg, data);
     }
-    // 菜单项或其他遮挡窗口的根句柄不同，正常交给原窗口处理。
-    const HWND root = enabled ? GetAncestor(WindowFromPoint(mouse.pt), GA_ROOT) : nullptr;
     const bool menu = manager.isMenuActive();
     ClockClick::Target target;
+    const char* reason = "captured-release";
     if (down) {
-        target = FindClock(root);
+        target = FindClock(root, nullptr, &reason);
         if (!target.taskbar && g_click.canContinue(right, root, mouse.pt, menu, mouse.time)) {
             RECT bounds{};
             if (GetWindowRect(root, &bounds)) target = g_click.continuation(bounds, GetTickCount64());
+            if (target.taskbar) reason = "burst-continuation";
         }
+        if (target.taskbar && !PtInRect(&target.rect, mouse.pt)) reason = "outside-clock-bounds";
     }
     const auto result = down
         ? g_click.down(right, root, mouse.pt, target, menu, mouse.time)
         : g_click.up(right, root, mouse.pt, menu, mouse.time);
 
     using Result = ClockClick::Result;
-    switch (result) {
-    case Result::Pass: return CallNextHookEx(nullptr, code, msg, data);
-    case Result::Consume: break;
-    case Result::Toggle: PostMessageW(manager.m_hwndMsg, HookManager::ClockLeft, 0, 0); break;
-    case Result::Menu: PostMessageW(manager.m_hwndMsg, HookManager::ClockRight, 0, 0); break;
-    case Result::Dismiss: PostMessageW(manager.m_hwndMsg, HookManager::CancelClockMenu, 0, 0); break;
+    if (result == Result::Pass) {
+        // 只记录任务栏，不采集其他窗口的点击、文本或坐标。
+        if (down && (target.taskbar || IsTaskbarWindow(root))) {
+            g_clockDiagnostics.push({root, mouse.time, event, "pass", reason});
+        }
+        return CallNextHookEx(nullptr, code, msg, data);
     }
+
+    const char* action = "consume";
+    UINT message = 0;
+    switch (result) {
+    case Result::Pass: break;
+    case Result::Consume:
+        if (up) reason = root != capturedBar ? "release-root-changed" : "release-without-action";
+        break;
+    case Result::Toggle: action = "toggle"; message = HookManager::ClockLeft; break;
+    case Result::Menu: action = "menu"; message = HookManager::ClockRight; break;
+    case Result::Dismiss: action = "dismiss"; message = HookManager::CancelClockMenu; break;
+    }
+    if (message && !PostMessageW(manager.m_hwndMsg, message, 0, 0)) reason = "post-failed";
+    g_clockDiagnostics.push({down ? root : capturedBar, mouse.time, event, action, reason});
     return 1;
 }
 
@@ -554,7 +620,9 @@ static void ClockAreaRefreshThread(HookManager* pMgr) {
     std::unordered_map<HWND, ComPtr<IUIAutomationElement>> elements;
     std::vector<TaskbarClock::Source> latestRects;
     unsigned retries = 0;
+    std::unordered_map<HWND, std::string> lastBars;
     int lastFresh = -1, lastRetained = -1;
+    size_t lastCount = 0;
     while (pMgr->isClockAreaRefreshRunning()) {
         latestRects.clear();
         std::vector<HWND> taskbars;
@@ -571,10 +639,25 @@ static void ClockAreaRefreshThread(HookManager* pMgr) {
                 it = elements.erase(it);
             } else ++it;
         }
+        std::unordered_map<HWND, std::string> bars;
+        const auto recordBar = [&](HWND tb, const char* state, const RECT& clock) {
+            MONITORINFO monitor{};
+            monitor.cbSize = sizeof(monitor);
+            const bool hasMonitor = GetMonitorInfoW(MonitorFromWindow(tb, MONITOR_DEFAULTTONULL), &monitor) != FALSE;
+            char message[240];
+            sprintf_s(message, "[ClockLocate] bar=%p role=%s monitor=%s origin=(%ld,%ld) state=%s clock=(%ld,%ld,%ld,%ld)",
+                      static_cast<void*>(tb), tb == hTaskbar ? "primary" : "secondary",
+                      hasMonitor ? "known" : "unknown", monitor.rcMonitor.left, monitor.rcMonitor.top,
+                      state, clock.left, clock.top, clock.right, clock.bottom);
+            bars.emplace(tb, message);
+        };
         int fresh = 0;
         for (HWND tb : taskbars) {
             RECT bounds{}, rect{}, clipped{};
-            if (!IsWindowVisible(tb) || !GetWindowRect(tb, &bounds) || IsRectEmpty(&bounds)) continue;
+            if (!IsWindowVisible(tb) || !GetWindowRect(tb, &bounds) || IsRectEmpty(&bounds)) {
+                recordBar(tb, "taskbar-unavailable", {});
+                continue;
+            }
             const bool fromUia = RefreshClockAreaFromUia(automation, tb, bounds, elements[tb], &rect);
             if ((fromUia || GetNativeClockRect(tb, &rect)) && IntersectRect(&clipped, &bounds, &rect)) {
                 TaskbarClock::Source source{{tb, clipped, bounds, GetTickCount64()}};
@@ -583,25 +666,44 @@ static void ClockAreaRefreshThread(HookManager* pMgr) {
                     source.nativeText = ReadClockText(elements[tb].Get());
                 }
                 latestRects.push_back(std::move(source));
+                recordBar(tb, fromUia ? "fresh-uia" : "fresh-win32", clipped);
                 ++fresh;
             } else {
                 // 保留上次校验过的文字和边界，避免定位短暂中断时出现重复绘制。
                 TaskbarClock::Source previous;
-                if (FindClock(tb, &previous).taskbar) latestRects.push_back(std::move(previous));
+                const char* failure = nullptr;
+                if (FindClock(tb, &previous, &failure).taskbar) {
+                    recordBar(tb, "retained", previous.rect);
+                    latestRects.push_back(std::move(previous));
+                } else {
+                    recordBar(tb, failure, {});
+                }
             }
         }
         const int retained = static_cast<int>(latestRects.size()) - fresh;
-        if (fresh != lastFresh || retained != lastRetained) {
+        {
+            std::lock_guard<std::mutex> lock(g_clockRectMutex);
+            g_clocks.swap(latestRects);
+        }
+        for (const auto& [tb, message] : bars) {
+            const auto old = lastBars.find(tb);
+            if (old == lastBars.end() || old->second != message) AppLog(message.c_str());
+        }
+        for (const auto& [tb, message] : lastBars) {
+            if (bars.find(tb) != bars.end()) continue;
+            char removed[96];
+            sprintf_s(removed, "[ClockLocate] bar=%p state=taskbar-removed", static_cast<void*>(tb));
+            AppLog(removed);
+        }
+        lastBars.swap(bars);
+        if (fresh != lastFresh || retained != lastRetained || taskbars.size() != lastCount) {
             char message[128];
             sprintf_s(message, "[HookManager] clock rect fresh=%d retained=%d taskbars=%zu",
                       fresh, retained, taskbars.size());
             AppLog(message);
             lastFresh = fresh;
             lastRetained = retained;
-        }
-        {
-            std::lock_guard<std::mutex> lock(g_clockRectMutex);
-            g_clocks.swap(latestRects);
+            lastCount = taskbars.size();
         }
         // 连续失败时退避，不让没有时钟的副屏一直触发高频查询。
         constexpr DWORD intervals[] = {120, 300, 700, 2000};
@@ -638,6 +740,7 @@ void HookManager::stopMouseHook()
     if (m_mouseThread.joinable()) {
         m_mouseThread.join();
     }
+    FlushClockDiagnostics();
     if (m_clockAreaThread.joinable()) {
         m_clockAreaThread.join();
     }

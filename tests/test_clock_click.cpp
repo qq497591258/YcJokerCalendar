@@ -1,4 +1,5 @@
 #include "utils/ClockClick.h"
+#include "utils/ClockDiagnosticQueue.h"
 #include <cstdio>
 #include <initializer_list>
 
@@ -12,7 +13,23 @@ int main() {
     const ClockClick::Target clock{bar, {100, 0, 178, 48}};
     const ClockClick::Target other{second, {-78, 0, 0, 48}};
     const POINT pt{135, 22};
+    // 验证诊断队列满时丢弃、按顺序读取、索引回绕，并能继续记录。
+    ClockDiagnosticQueue<int, 2> queue;
+    int record = 0;
+    CHECK(!queue.pop(record));
+    CHECK(queue.push(1) && queue.push(2));
+    CHECK(!queue.push(3) && queue.takeDropped() == 1 && queue.takeDropped() == 0);
+    CHECK(queue.pop(record) && record == 1);
+    CHECK(queue.push(4));
+    CHECK(queue.pop(record) && record == 2);
+    CHECK(queue.pop(record) && record == 4 && !queue.pop(record));
+
     ClockClick input;
+    CHECK(!input.capturedTaskbar(false));
+    CHECK(input.down(false, bar, pt, clock, false, 1) == R::Consume);
+    CHECK(input.capturedTaskbar(false) == bar && !input.capturedTaskbar(true));
+    CHECK(input.up(false, popup, pt, false, 2) == R::Consume);
+    CHECK(!input.capturedTaskbar(false));
 
     // 连点跨过计时器回绕，每一对消息都接管，但只触发一次。
     DWORD t = MAXDWORD - 500;
